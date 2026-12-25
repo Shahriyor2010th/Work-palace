@@ -1,0 +1,252 @@
+@import "tailwindcss";
+@import "@fontsource-variable/anybody/wdth.css";
+@import "@fontsource-variable/hanken-grotesk/index.css";
+@import "@fontsource/caveat-brush/index.css";
+/* Cyrillic letters for Russian; the fonts above have none. */
+@import "@fontsource-variable/unbounded/index.css";
+@import "@fontsource-variable/onest/index.css";
+@import "@fontsource-variable/caveat/index.css";
+
+/* TalentFlow brand tokens. See BRAND.md */
+:root {
+  color-scheme: light;
+  --shallows: #f7f0e1;
+  --ink: #06282d;
+  --deep: #046473;
+  --deep-press: #034c58;
+  --deep-text: #046473;
+  --on-deep: #ffffff;
+  --on-coral: #06282d;
+  --panel: #fffaf0;
+  --current: #0ab3b8;
+  --coral: #ff6b4a;
+  --red: #d3221b;
+  --white: #ffffff;
+  --ink-soft: #35575d;
+  --line: rgb(6 40 45 / 0.16);
+  --field-border: #5b8085;
+  --glass: rgb(255 255 255 / 0.42);
+  --glass-solid: rgb(255 255 255 / 0.82);
+  --glass-edge: rgb(255 255 255 / 0.85);
+  --glass-clear: rgb(255 255 255 / 0.2);
+  --glass-light: rgb(255 255 255 / 0.65);
+  --glass-rim: #fffaf0;
+  --glass-hover: rgb(255 255 255 / 0.7);
+  --glass-shadow: 0 10px 34px rgb(4 100 115 / 0.16);
+
+  /* The 3D cards: three card colors, the highlight, and their print */
+  --card-1: #0ab3b8;
+  --card-2: #046473;
+  --card-3: #ffffff;
+  --card-glow: #ff6b4a;
+  --card-print-light: #ffffff;
+  --card-print-dark: #046473;
+
+  /* The office tower behind the landing page: a warm, hazy morning */
+  --sky-top: #2f86a8;
+  --sky-low: #ffeccc;
+  --sky-sun: #ffc785;
+  --office-light: #ffd9a3;
+  --office-frame: #c4c1b6;
+
+  /* Everything outside the landing page */
+  --canvas: #f9f3e6;
+  --page-bg: #f9f3e6;
+  --surface: #fffcf5;
+  --hover: #f7f0e1;
+  --chip: #f1e9d8;
+  --heading: #0f172a;
+  --body: #1e293b;
+  --muted: #475569;
+  --subtle: #586579;
+  --faint: #8a8d92;
+  --brand: #046473;
+  --fill: #046473;
+  --fill-hover: #03525e;
+  --accent: #0ab3b8;
+  --on-accent: #06282d;
+  --line-ui: #e6dcc8;
+  --line-soft: #efe7d6;
+  --line-strong: #cfc4ae;
+  --line-hover: #a39a87;
+  --line-tint: #e6dcc8;
+  --tint-strong: #d2f4f5;
+  --tint: #e5f8f9;
+  --tint-soft: #f3ead7;
+  --ok: #15803d;
+  --ok-tint: #dcfce7;
+  --warn: #b45309;
+  --warn-tint: #fef3c7;
+  --danger: #b91c1c;
+  --danger-tint: #fee9e9;
+  --info: #0284c7;
+  --avatar: #1e293b;
+  --chart-1: #ddf7f8;
+  --chart-2: #cbf3f4;
+  --chart-3: #baeaf0;
+  --chart-4: #1cc4d8;
+  --chart-5: #046473;
+  --growth-1: #99e6e8;
+  --growth-2: #5ce1e6;
+  --art-from: #dff3f0;
+  --art-via: #fbf5e8;
+  --art-to: #e3f1ea;
+
+  --font-display: "Anybody Variable", "Unbounded Variable", "Arial Black", sans-serif;
+  --font-hand: "Caveat Brush", "Caveat Variable", "Segoe Script", cursive;
+  --font-body: "Hanken Grotesk Variable", "Onest Variable", system-ui, sans-serif;
+
+  --text-sm: 0.875rem;
+  --text-base: 1rem;
+  --text-lg: 1.1875rem;
+  --text-xl: 1.5rem;
+  --text-quote: clamp(1.25rem, 1.9vw, 1.625rem);
+  --text-h2: clamp(2rem, 4.4vw, 3.75rem);
+  --text-hero: clamp(min(3rem, 12.3vw), 7.4vw, 7.5rem);
+  --text-comment: clamp(1.375rem, 3.1vw, 2.875rem);
+  --text-figure: clamp(4rem, 9vw, 9rem);
+  --text-figure-xl: clamp(4.75rem, 11.5vw, 11.5rem);
+
+  --space-1: 0.5rem;
+  --space-2: 0.75rem;
+  --space-3: 1rem;
+  --space-4: 1.5rem;
+  --space-5: 2rem;
+  --space-6: 3rem;
+  --space-section: clamp(4.5rem, 10vw, 9rem);
+  --gutter: clamp(1.25rem, 4.5vw, 4rem);
+  --page: 1440px;
+
+  --radius-control: 0.75rem;
+  --radius-bar: 1.25rem;
+  --radius-panel: 2rem;
+  --nav-height: 4rem;
+  --nav-gap: 0.75rem;
+
+  --quick: 180ms;
+  --ease: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* Dark mode: the same river at night. */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --shallows: #06191e;
+  --ink: #e4f5f5;
+  --deep: #0b7887;
+  --deep-press: #0d8c9d;
+  --deep-text: #5ed3d8;
+  --red: #ff6f61;
+  --panel: #0a242a;
+  --ink-soft: #a5c5c9;
+  --line: rgb(228 245 245 / 0.16);
+  --field-border: #55808a;
+  --glass: rgb(9 40 47 / 0.5);
+  --glass-solid: rgb(9 34 40 / 0.92);
+  --glass-edge: rgb(160 226 230 / 0.2);
+  --glass-clear: rgb(9 40 47 / 0.36);
+  --glass-light: rgb(94 211 216 / 0.16);
+  --glass-rim: rgb(190 240 243 / 0.22);
+  --glass-hover: rgb(94 211 216 / 0.16);
+  --glass-shadow: 0 10px 34px rgb(0 0 0 / 0.45);
+
+  --card-1: #0a8f96;
+  --card-2: #0a4f5b;
+  --card-3: #b9e6e8;
+  --card-print-light: #d8f3f4;
+  --card-print-dark: #0a4f5b;
+
+  /* The same tower at night, with the lights on */
+  --sky-top: #041a22;
+  --sky-low: #123f49;
+  --sky-sun: #ff9a6b;
+  --office-light: #ffcd94;
+  --office-frame: #5f7f86;
+  --window-red: #ff2716;
+
+  --canvas: #06191e;
+  --page-bg: #06191e;
+  --surface: #0b262c;
+  --hover: #113239;
+  --chip: #15373f;
+  --heading: #eef9f9;
+  --body: #d5e7e9;
+  --muted: #a9c3c7;
+  --subtle: #8fb0b5;
+  --faint: #7d9da3;
+  --brand: #5ed3d8;
+  --fill: #0b7887;
+  --fill-hover: #0d8c9d;
+  --line-ui: #1c434b;
+  --line-soft: #16383f;
+  --line-strong: #35616a;
+  --line-hover: #5d8b94;
+  --line-tint: #1b454d;
+  --tint-strong: #0f4a54;
+  --tint: #0e3d46;
+  --tint-soft: #0a2a31;
+  --ok: #7be3a3;
+  --ok-tint: #10402a;
+  --warn: #fbc765;
+  --warn-tint: #46330c;
+  --danger: #ff9d95;
+  --danger-tint: #4a1d1c;
+  --info: #6cc8f5;
+  --avatar: #3d6470;
+  --chart-1: #12414a;
+  --chart-2: #17555f;
+  --chart-3: #1c6b77;
+  --chart-5: #8eeef0;
+  --growth-1: #17555f;
+  --growth-2: #1c7f8a;
+  --art-from: #0e3d46;
+  --art-via: #0a2a31;
+  --art-to: #0f464f;
+}
+
+/* bg-surface, text-heading, border-line … for Tailwind */
+@theme inline {
+  --color-canvas: var(--canvas);
+  --color-page: var(--page-bg);
+  --color-surface: var(--surface);
+  --color-hover: var(--hover);
+  --color-chip: var(--chip);
+  --color-heading: var(--heading);
+  --color-body: var(--body);
+  --color-muted: var(--muted);
+  --color-subtle: var(--subtle);
+  --color-faint: var(--faint);
+  --color-brand: var(--brand);
+  --color-fill: var(--fill);
+  --color-fill-hover: var(--fill-hover);
+  --color-accent: var(--accent);
+  --color-on-accent: var(--on-accent);
+  --color-line: var(--line-ui);
+  --color-line-soft: var(--line-soft);
+  --color-line-strong: var(--line-strong);
+  --color-line-hover: var(--line-hover);
+  --color-line-tint: var(--line-tint);
+  --color-tint-strong: var(--tint-strong);
+  --color-tint: var(--tint);
+  --color-tint-soft: var(--tint-soft);
+  --color-ok: var(--ok);
+  --color-ok-tint: var(--ok-tint);
+  --color-warn: var(--warn);
+  --color-warn-tint: var(--warn-tint);
+  --color-danger: var(--danger);
+  --color-danger-tint: var(--danger-tint);
+  --color-info: var(--info);
+  --color-avatar: var(--avatar);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-growth-1: var(--growth-1);
+  --color-growth-2: var(--growth-2);
+  --color-art-from: var(--art-from);
+  --color-art-via: var(--art-via);
+  --color-art-to: var(--art-to);
+}
+
+body { background: var(--canvas); color: var(--body); }
+option { background: var(--surface); color: var(--heading); }

@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>TalentFlow</title>
+    <script>
+      try {
+        document.documentElement.lang = localStorage.getItem("language") || "en";
+      } catch { /* storage is blocked: English */ }
+    </script>
+    <!-- The loading page of the landing page: src/loading. Its look is here, so it shows at once. -->
+    <style>
+      :root { --loading-paper: #efebe2; --loading-cube: #0a98a3; --loading-ink: #06282d; }
+      .loading { position: fixed; inset: 0; z-index: 1000; background: var(--loading-paper); transition: opacity 250ms ease-out; }
+      .loading[hidden] { display: none; }
+      .loading--cube { background: none; } /* the canvas paints the page from here on */
+      .loading--gone { opacity: 0; }
+      .loading canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+      .loading p {
+        position: absolute; top: 72%; left: 0; right: 0; margin: 0; text-align: center; color: var(--loading-ink);
+        font: 700 clamp(1.5rem, 2.4vw, 2.125rem)/1.2 var(--font-display, "Anybody Variable", sans-serif);
+        font-stretch: 115%; transition: opacity 250ms ease-out;
+      }
+      .loading--finishing p { opacity: 0; }
+      .loading i { font-style: normal; animation: 2.1s step-end infinite; }
+      .loading i:nth-of-type(1) { animation-name: dot-1; }
+      .loading i:nth-of-type(2) { animation-name: dot-2; }
+      .loading i:nth-of-type(3) { animation-name: dot-3; }
+      @keyframes dot-1 { 0% { opacity: 0; } 16.7%, 100% { opacity: 1; } }
+      @keyframes dot-2 { 0% { opacity: 0; } 33.3% { opacity: 1; } 83.3%, 100% { opacity: 0; } }
+      @keyframes dot-3 { 0% { opacity: 0; } 50% { opacity: 1; } 66.7%, 100% { opacity: 0; } }
+      @media (prefers-reduced-motion: reduce) { .loading i { animation: none; } }
+    </style>
+  </head>
+  <body>
+    <div class="loading" id="loading" hidden>
+      <canvas></canvas>
+      <p role="status"><span>Loading</span><i>.</i><i>.</i><i>.</i></p>
+    </div>
+    <script>
+      if (location.pathname === "/") {
+        const words = { ru: "Загрузка", uz: "Yuklanmoqda" };
+        const loading = document.getElementById("loading");
+        loading.querySelector("span").textContent = words[document.documentElement.lang] || "Loading";
+        document.documentElement.dataset.covered = "";
+        loading.hidden = false;
+      }
+    </script>
+    <div id="root"></div>
+    <script type="module" src="/src/loading/start.ts"></script>
+  </body>
+</html>

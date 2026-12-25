@@ -1,0 +1,527 @@
+.landing {
+  background: var(--shallows);
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: var(--text-base);
+  line-height: 1.6;
+}
+
+.landing .wrap {
+  width: 100%;
+  max-width: var(--page);
+  margin-inline: auto;
+  padding-inline: var(--gutter);
+}
+
+.landing h1,
+.landing main h2 {
+  font-family: var(--font-display);
+  font-weight: 760;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+.landing main h2 { font-size: var(--text-h2); font-stretch: 108%; line-height: 1.04; }
+.landing :focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  min-height: 3.25rem;
+  padding: 0 var(--space-4);
+  border-radius: var(--radius-control);
+  background: var(--deep);
+  color: var(--on-deep);
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color var(--quick) var(--ease), color var(--quick) var(--ease), transform var(--quick) var(--ease);
+}
+.button:hover { background: var(--deep-press); }
+.button:active { transform: scale(0.97); }
+.button--large { min-height: 4rem; padding: 0 var(--space-5); font-size: var(--text-lg); }
+
+.text-link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--deep-text);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 0.25em;
+}
+.text-link svg { transition: transform var(--quick) var(--ease); }
+.text-link:hover svg { transform: translateX(4px); }
+
+/* Open text over the office tower keeps a soft patch of mist behind it. */
+.sorted__head h2,
+.intro h2 {
+  --mist: color-mix(in srgb, var(--shallows) 62%, transparent);
+  border-radius: var(--radius-panel);
+  background: var(--mist);
+  box-shadow: 0 0 1.5rem 1rem var(--mist);
+}
+.arc__ring li,
+.scene__meta,
+.scene__copy {
+  text-shadow: 0 0 0.2em var(--shallows), 0 0 0.4em var(--shallows), 0 0 0.8em var(--shallows), 0 0 1.2em var(--shallows);
+}
+
+/* The river runs behind the whole page. The canvas stays put; sections pass over it. */
+.landing main {
+  position: relative;
+  margin-top: calc(-1 * (var(--nav-height) + var(--nav-gap)));
+  overflow-x: clip; /* cards that are still tilted reach past the edge of a phone */
+}
+.landing main > :not(.backdrop) { position: relative; }
+.backdrop { position: absolute; inset: 0; }
+.backdrop__canvas {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  height: 100lvh;
+  overflow: hidden;
+}
+.backdrop__canvas canvas { display: block; }
+
+/* Hero */
+.hero {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: flex-start;
+  gap: var(--space-6);
+  min-height: 100svh;
+  padding-block: calc(var(--nav-height) + var(--space-6)) var(--space-6);
+}
+.landing .hero__title {
+  font-size: var(--text-hero);
+  line-height: 1;
+  letter-spacing: -0.035em;
+}
+/* The Cyrillic display letters are wider than the Latin ones. */
+.landing .hero__title:lang(ru) { font-size: calc(var(--text-hero) * 0.76); line-height: 1.1; }
+.hero__line {
+  --wdth: 112;
+  display: block;
+  font-variation-settings: "wdth" var(--wdth);
+  white-space: nowrap;
+}
+.hero__work {
+  position: relative;
+  display: inline-block;
+  margin-inline: 0.04em;
+  color: var(--red);
+  font-family: var(--font-hand);
+  font-size: 1.34em;
+  font-weight: 400;
+  font-variation-settings: normal;
+  letter-spacing: 0;
+  line-height: 0.75;
+  transform: rotate(-3deg);
+}
+.hero__work svg {
+  position: absolute;
+  left: -3%;
+  bottom: -0.2em;
+  width: 106%;
+  height: 0.2em;
+  overflow: visible;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 7;
+  stroke-linecap: round;
+}
+.hero__work path { vector-effect: non-scaling-stroke; }
+
+/* Fields */
+.sorted {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: var(--space-5);
+  min-height: 100svh;
+  padding-block: calc(var(--nav-height) + var(--space-6)) 4.75rem; /* room for the pause button */
+}
+.sorted__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  justify-content: space-between;
+  gap: var(--space-3) var(--space-6);
+}
+
+/* Water-colored backing keeps text readable while cards pass behind it. */
+.intro p {
+  border-radius: var(--radius-control);
+  background: color-mix(in srgb, var(--shallows) 90%, transparent);
+  box-shadow: 0 0 0 var(--space-1) color-mix(in srgb, var(--shallows) 90%, transparent);
+}
+
+.bars { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: clamp(0.625rem, 1.4vw, 1.5rem); }
+.bar { display: block; border-radius: var(--radius-control); }
+.bar__track { display: flex; align-items: flex-end; height: clamp(15rem, 46svh, 32rem); }
+.bar__fill { display: block; width: 100%; height: calc(var(--share) * 100%); }
+.bar__count {
+  display: block;
+  margin-block: var(--space-2) var(--space-1);
+  font-family: var(--font-display);
+  font-size: var(--text-xl);
+  font-weight: 760;
+  font-stretch: 85%;
+  line-height: 1.2;
+  transition: font-stretch var(--quick) var(--ease);
+}
+/* A rim in the color of the water keeps the number readable on top of the cards. */
+.bar__count {
+  paint-order: stroke fill;
+  -webkit-text-stroke: 6px var(--shallows);
+  stroke-linejoin: round;
+}
+.bar--active .bar__count { font-stretch: 120%; }
+.bar__name { width: 100%; min-height: 3.75rem; padding: 0 var(--space-1); line-height: 1.2; text-align: center; }
+.bar:hover .bar__name { background: var(--deep-press); }
+.bar.bar--active .bar__name { background: var(--coral); color: var(--on-coral); }
+
+.landing--flat .bar__fill { border-radius: var(--radius-control); background: var(--current); }
+.landing--flat .bar--active .bar__fill { background: var(--coral); }
+.landing--flat .motion-toggle { display: none; }
+
+/* Jobs, steps and employers: text on one side, cards forming a shape on the other. */
+.intro {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-3);
+  padding-block: var(--space-section) var(--space-5);
+  scroll-margin-top: 0;
+}
+.intro p { font-size: var(--text-lg); }
+
+.scene__body {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: center;
+  gap: var(--space-section);
+  min-height: 100svh;
+  padding-top: var(--nav-height);
+}
+.scene__slot { width: min(100%, 66svh); aspect-ratio: 1; justify-self: center; }
+.scene--flip .scene__text { order: 2; }
+
+.scene__text h3 { font-size: clamp(1.625rem, 2.6vw, 2.375rem); font-weight: 700; line-height: 1.15; }
+.scene__figure {
+  margin-bottom: var(--space-3);
+  font-family: var(--font-display);
+  font-size: clamp(2.5rem, 5.6vw, 5.25rem);
+  font-weight: 760;
+  font-stretch: 78%;
+  line-height: 1;
+  white-space: nowrap;
+}
+.scene__meta { margin-top: var(--space-1); color: var(--ink-soft); }
+.scene__copy { max-width: 32rem; margin-top: var(--space-3); font-size: var(--text-lg); }
+.scene__actions { display: flex; gap: var(--space-2); margin-top: var(--space-5); }
+.scene__number {
+  display: block;
+  margin-bottom: var(--space-4);
+  font-family: var(--font-display);
+  font-size: clamp(6rem, 15vw, 14rem);
+  font-weight: 800;
+  line-height: 0.8;
+  color: var(--deep-text);
+}
+.save {
+  display: grid;
+  place-items: center;
+  width: 3.25rem;
+  height: 3.25rem;
+  border: 1px solid var(--field-border);
+  border-radius: var(--radius-control);
+  background: var(--glass-solid);
+  cursor: pointer;
+  transition: background-color var(--quick) var(--ease);
+}
+.save:hover { background: var(--panel); }
+.save[aria-pressed="true"] { background: var(--coral); border-color: var(--on-coral); color: var(--on-coral); }
+
+/* Pieces of text moved by landingMotion.ts. The clip hides them below their line. */
+.split { display: inline-block; clip-path: inset(-0.12em -0.25em -0.22em); }
+.split > [data-piece] { display: inline-block; transform-origin: 0 100%; }
+.word { display: inline-block; white-space: nowrap; }
+[data-animate="quote"] .split { clip-path: none; }
+
+/* Depth for the cards that lean towards the mouse */
+.proof__numbers, .comments__slide, .scene--employers .scene__body { perspective: 70rem; }
+
+/* The camera journey, see River/journey.ts. While .jobs scrolls by, the camera flies into
+   one office per job, and the job's page is laid onto the computer there. */
+.landing--travels .jobs { height: 610svh; }
+.landing--travels .pc {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 1;
+  width: 1120px;
+  height: 706px;
+  opacity: 0;
+  transform-origin: 0 0;
+  pointer-events: none;
+}
+.landing--travels .pc--open { pointer-events: auto; }
+.landing--travels .pc .scene__body {
+  grid-template-columns: 1.12fr 1fr;
+  gap: var(--space-5);
+  max-width: none;
+  height: 100%;
+  min-height: 0;
+  padding: 4rem 3.75rem 2.5rem;
+}
+.landing--travels .pc .scene__text { order: 0; }
+.landing--travels .pc .scene__figure { font-size: 4.25rem; }
+.landing--travels .pc h3 { font-size: 2.125rem; }
+
+/* The steps rise from behind the reception desk and fall back letter by letter. */
+.landing--travels .steps { height: 520svh; }
+.landing--travels .steps__pin { position: sticky; top: 0; height: 100svh; overflow: hidden; }
+.landing--travels .step {
+  position: absolute;
+  inset: 0 0 auto;
+  height: var(--desk, 78svh);
+  overflow: hidden;
+  visibility: hidden;
+}
+.landing--travels .step .scene__body { height: 100%; min-height: 0; padding-block: calc(var(--nav-height) + var(--space-5)) var(--space-4); }
+.landing--travels .step .scene__slot { width: min(100%, 54svh); }
+.landing--travels .step .split { clip-path: none; }
+.landing--travels .step .scene__number { font-size: clamp(5rem, 24svh, 13rem); margin-bottom: var(--space-3); }
+.landing--travels .step .scene__copy { font-size: var(--text-xl); line-height: 1.4; }
+
+/* Proof */
+.proof__numbers {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-content: center;
+  gap: var(--space-5);
+  min-height: 100svh;
+  padding-block: calc(var(--nav-height) + var(--space-5)) var(--space-5);
+}
+.figure-card {
+  padding: clamp(1.5rem, 3.4vw, 3.25rem);
+  border-radius: var(--radius-panel);
+  font-size: clamp(1.1875rem, 1.9vw, 1.75rem);
+  font-weight: 600;
+  line-height: 1.3;
+}
+.figure-card strong {
+  display: block;
+  margin-bottom: var(--space-3);
+  font-family: var(--font-display);
+  font-size: var(--text-figure);
+  font-weight: 800;
+  font-stretch: 76%;
+  letter-spacing: -0.02em;
+  line-height: 0.9;
+}
+
+/* Taller than the screen by exactly its width, so the comments move sideways
+   at the same speed as the page scrolls and nothing seems to stop. */
+.comments { --slide: 0; height: calc(100svh + 100vw); }
+.comments__pin {
+  position: sticky;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  height: 100svh;
+  padding-top: calc(var(--nav-height) + var(--nav-gap));
+  overflow: hidden;
+}
+
+/* Company names ride the top of a very large turning wheel. */
+.arc {
+  --radius: 105rem;
+  position: relative;
+  flex: none;
+  height: clamp(9rem, 26svh, 15rem);
+  overflow: hidden;
+  mask-image: linear-gradient(90deg, transparent, #000 12% 88%, transparent);
+}
+.arc__ring {
+  position: absolute;
+  top: var(--space-5);
+  left: 50%;
+  width: 0;
+  height: calc(2 * var(--radius));
+  animation: turn 210s linear infinite;
+}
+.arc__ring li {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform: translateX(-50%) rotate(var(--turn));
+  transform-origin: 50% var(--radius);
+  font-family: var(--font-display);
+  font-size: clamp(1.125rem, 2vw, 1.75rem);
+  font-weight: 700;
+  white-space: nowrap;
+}
+.landing--paused .arc__ring { animation-play-state: paused; }
+@keyframes turn { to { transform: rotate(360deg); } }
+
+.comments__window { flex: 1; min-height: 0; }
+.comments__track {
+  display: flex;
+  height: 100%;
+  transform: translate3d(calc(var(--slide) * -100%), 0, 0);
+}
+.comments__slide { flex: none; padding-bottom: clamp(5rem, 11svh, 7rem); }
+.landing .comments__slide { width: 100%; max-width: none; padding-inline: max(var(--gutter), (100% - var(--page)) / 2 + var(--gutter)); }
+.comment {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: var(--space-4);
+  height: 100%;
+  padding: clamp(1.5rem, 4vw, 4rem);
+  border-radius: var(--radius-panel);
+}
+.comment blockquote { max-width: 34em; font-size: var(--text-comment); font-weight: 500; line-height: 1.32; text-wrap: pretty; }
+.comment figcaption { display: flex; align-items: center; gap: var(--space-3); font-size: var(--text-lg); line-height: 1.35; }
+.comment img { width: 4.5rem; height: 4.5rem; border-radius: var(--radius-control); object-fit: cover; }
+.comment strong { display: block; }
+
+/* Employers */
+.scene--employers .scene__body { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: var(--space-5); }
+.employers {
+  --glass: var(--glass-clear);
+  display: grid;
+  justify-items: start;
+  gap: var(--space-4);
+  padding: clamp(1.5rem, 3.4vw, 3.25rem);
+  border-radius: var(--radius-panel);
+}
+.landing .employers h2 { font-size: clamp(1.75rem, 3vw, 2.75rem); }
+.employers p { max-width: 38rem; font-size: var(--text-xl); line-height: 1.4; }
+.employers strong {
+  display: block;
+  margin-block: var(--space-1);
+  font-family: var(--font-display);
+  font-size: var(--text-figure-xl);
+  font-weight: 800;
+  font-stretch: 74%;
+  letter-spacing: -0.02em;
+  line-height: 0.9;
+}
+
+.employers__actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.button--quiet { background: var(--glass-solid); color: var(--ink); box-shadow: inset 0 0 0 1px var(--field-border); }
+.button--quiet:hover { background: var(--panel); }
+
+.motion-toggle {
+  z-index: 20;
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  border: 1px solid var(--field-border);
+  border-radius: var(--radius-control);
+  background: var(--glass-solid);
+  cursor: pointer;
+}
+.landing main > .motion-toggle {
+  position: sticky;
+  bottom: var(--space-3);
+  margin: 0 var(--gutter) var(--space-3) auto;
+}
+.motion-toggle:hover { background: var(--panel); }
+
+/* Footer */
+.footer { position: relative; background: var(--panel); }
+.footer__grid {
+  display: grid;
+  grid-template-columns: 1.6fr 1fr 1fr 1.2fr;
+  gap: var(--space-5);
+  padding-block: clamp(3rem, 7vw, 6rem) var(--space-5);
+}
+.footer h2 { margin-bottom: var(--space-1); font-weight: 700; }
+.footer p { max-width: 20rem; }
+.footer a { display: block; width: fit-content; padding-block: 0.375rem; }
+.footer a:hover { color: var(--deep-text); text-decoration: underline; text-underline-offset: 0.2em; }
+.footer__logo {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin-bottom: var(--space-1);
+  font-family: var(--font-display);
+  font-size: var(--text-xl);
+  font-weight: 750;
+}
+.footer__logo svg { color: var(--deep-text); }
+.footer__social { display: flex; align-items: center; gap: var(--space-4); font-weight: 700; }
+.landing .footer__legal { grid-column: 1 / -1; max-width: none; padding-top: var(--space-4); color: var(--ink-soft); font-size: var(--text-sm); }
+
+/* Eight columns need room for the field buttons; below this the bars lie down. */
+@media (max-width: 1023px) {
+  .bars { grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
+  .bar { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: var(--space-1); }
+  .bar__track { grid-column: 1 / -1; grid-row: 2; height: 2.5rem; align-items: stretch; }
+  .bar__fill { width: calc(var(--share) * 100%); height: 100%; }
+  .bar__name { grid-column: 1; grid-row: 1; width: fit-content; min-height: 2.75rem; padding: 0 var(--space-3); }
+  .bar__count { grid-column: 2; grid-row: 1; margin: 0; }
+}
+
+@media (max-width: 859px) {
+  .hero { justify-content: flex-start; gap: var(--space-5); padding-top: calc(var(--nav-height) + var(--space-6) + var(--space-3)); }
+
+  .scene__body,
+  .scene--employers .scene__body {
+    grid-template-columns: minmax(0, 1fr);
+    align-content: center;
+    gap: var(--space-6);
+    padding-top: calc(var(--nav-height) + var(--space-3));
+    padding-bottom: 4.5rem;
+  }
+  .scene__slot { order: -1; width: min(80%, 34svh); }
+  .scene--flip .scene__text { order: 0; }
+  .scene__actions { margin-top: var(--space-4); }
+  .scene__number { margin-bottom: var(--space-3); font-size: 5rem; }
+  .scene--employers .scene__slot { width: min(70%, 25svh); }
+  .employers { gap: var(--space-3); }
+  .employers p { font-size: var(--text-lg); }
+
+  /* Portrait screens in the offices: the icon above, the job below */
+  .landing--travels .pc { width: 350px; height: 550px; }
+  .landing--travels .pc .scene__body { grid-template-columns: minmax(0, 1fr); grid-template-rows: 12.25rem auto; align-content: start; gap: var(--space-2); padding: 2rem 1.25rem 1rem; }
+  .landing--travels .pc .scene__slot { width: auto; height: 100%; }
+  .landing--travels .pc .scene__figure { margin-bottom: var(--space-1); font-size: 2.375rem; }
+  .landing--travels .pc h3 { font-size: 1.375rem; }
+  .landing--travels .pc .scene__meta { font-size: var(--text-sm); line-height: 1.45; }
+  .landing--travels .pc .scene__copy { margin-top: var(--space-1); font-size: 0.9375rem; line-height: 1.45; }
+  .landing--travels .pc .scene__actions { margin-top: var(--space-2); }
+  .landing--travels .step .scene__body { gap: var(--space-4); }
+  .landing--travels .step .scene__slot { width: min(72%, 28svh); }
+  .landing--travels .step .scene__number { margin-bottom: var(--space-1); font-size: 4rem; }
+  .landing--travels .step .scene__copy { margin-top: var(--space-2); font-size: var(--text-lg); }
+
+  .proof__numbers { grid-template-columns: minmax(0, 1fr); }
+  .arc { --radius: 58rem; height: 7rem; }
+  .arc__ring li { font-size: var(--text-base); }
+  .comments__slide { padding-bottom: 5rem; }
+
+  .footer__grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .footer__grid > div { grid-column: 1 / -1; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html:has(.landing) { scroll-behavior: smooth; }
+}
+/* No sliding or turning: the comments simply stack. */
+@media (prefers-reduced-motion: reduce) {
+  .landing *, .landing *::before, .landing *::after { transition: none !important; }
+  .landing main > .motion-toggle { display: none; }
+  .comments { height: auto; }
+  .comments__pin { position: relative; height: auto; }
+  .comments__track { display: grid; gap: var(--space-5); transform: none; }
+  .comments__slide { padding-bottom: 0; }
+  .comments__pin { padding-bottom: var(--space-section); }
+  .arc__ring { animation: none; }
+}
