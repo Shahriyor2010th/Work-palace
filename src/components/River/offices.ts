@@ -32,10 +32,65 @@ export interface Offices {
   holes: [THREE.Vector3, THREE.Vector3][];
   /** Shows the room the camera is near, turns on its lights and opens its window. */
   visit(room: number, near: number, open: number, wide: boolean, time: number): void;
+  /** Photographs a room from its middle; the picture then lights the room and shines back from its surfaces. */
+  capture(room: number): void;
   readonly count: number;
 }
 
 type Paint = (pen: CanvasRenderingContext2D, width: number, height: number) => void;
+
+/** Lights a surface with the picture of the room around it, and gives it the grain of a real material. */
+const roomShader = (
+  shader: { vertexShader: string; fragmentShader: string; uniforms: Record<string, unknown> }, room: Record<string, { value: unknown }>,
+) => {
+  Object.assign(shader.uniforms, room);
+  shader.vertexShader = shader.vertexShader
+    .replace("#include <common>", "#include <common>\nvarying vec3 vRoomAt;")
+    .replace("#include <project_vertex>", `#include <project_vertex>
+      vec4 roomAt = vec4(transformed, 1.0);
+      #ifdef USE_INSTANCING
+        roomAt = instanceMatrix * roomAt;
+      #endif
+      vRoomAt = (modelMatrix * roomAt).xyz;`);
+  const light = THREE.ShaderChunk.envmap_physical_pars_fragment
+    .replaceAll("textureLod( envMap,", "textureLod( uRoomEnv,")
+    .replace("envMapRotation * worldNormal", "envMapRotation * mix(worldNormal, roomRay(worldNormal), 0.5)")
+    .replace("envMapRotation * reflectVec", "envMapRotation * roomRay(reflectVec)");
+  shader.fragmentShader = shader.fragmentShader
+    .replace("#include <common>", `#include <common>
+      varying vec3 vRoomAt;
+      uniform samplerCube uRoomEnv;
+      uniform sampler2D uGrain, uRelief;
+      uniform vec3 uRoomLow, uRoomHigh, uRoomEye;
+      // Where a ray meets the walls, as seen from the point the picture was taken
+      vec3 roomRay(vec3 ray) {
+        vec3 at = clamp(vRoomAt, uRoomLow + 0.02, uRoomHigh - 0.02);
+        vec3 far = (mix(uRoomLow, uRoomHigh, step(0.0, ray)) - at) / (ray + vec3(1e-5) * (step(0.0, ray) * 2.0 - 1.0));
+        return normalize(at + ray * min(far.x, min(far.y, far.z)) - uRoomEye);
+      }
+      vec2 roomSkin(vec3 n) {
+        vec3 a = abs(n);
+        return a.y > max(a.x, a.z) ? vRoomAt.xz : a.x > a.z ? vRoomAt.zy : vRoomAt.xy;
+      }`)
+    .replace("#include <envmap_physical_pars_fragment>", light)
+    .replace("#include <roughnessmap_fragment>", `#include <roughnessmap_fragment>
+      vec3 roomSide = normalize((vec4(normalize(vNormal), 0.0) * viewMatrix).xyz);
+      vec2 skin = roomSkin(roomSide);
+      vec4 roomGrain = texture2D(uGrain, skin / 2.3);
+      diffuseColor.rgb *= (0.97 + 0.06 * roomGrain.r);
+      roughnessFactor = clamp(roughnessFactor * (0.96 + 0.08 * roomGrain.r), 0.04, 1.0);`)
+    .replace("#include <normal_fragment_maps>", `#include <normal_fragment_maps>
+      {
+        vec2 dent = (texture2D(uRelief, skin / 0.7).rg - 0.5) * 0.16 * roughnessFactor * roughnessFactor;
+        normal = normalize(normal + (viewMatrix * vec4(dent.x, dent.y, dent.x - dent.y, 0.0)).xyz);
+      }`)
+    .replace("#include <opaque_fragment>", `{ // less light reaches the corners of a room
+        vec3 low = 1.0 - 0.45 * exp(-max(vRoomAt - uRoomLow, 0.0) * 3.0) * (1.0 - abs(roomSide));
+        vec3 high = 1.0 - 0.3 * exp(-max(uRoomHigh - vRoomAt, 0.0) * 3.0) * (1.0 - abs(roomSide));
+        outgoingLight *= low.x * low.y * low.z * high.x * high.y * high.z;
+      }
+      #include <opaque_fragment>`);
+};
 
 /**
  * Builds the rooms in small steps: every `yield` is a moment for the browser to draw a frame,
@@ -43,8 +98,18 @@ type Paint = (pen: CanvasRenderingContext2D, width: number, height: number) => v
  */
 export function* createOffices(
   renderer: THREE.WebGLRenderer, scene: THREE.Scene, fontFamily: string, trash: { dispose(): void }[],
+  grain: { uGrain: { value: THREE.Texture | null }; uRelief: { value: THREE.Texture | null } },
 ): Generator<void, Offices> {
   const keep = <T extends { dispose(): void }>(item: T) => { trash.push(item); return item; };
+  const around = {
+    uRoomEnv: { value: null as THREE.Texture | null },
+    uRoomLow: { value: new THREE.Vector3() },
+    uRoomHigh: { value: new THREE.Vector3() },
+    uRoomEye: { value: new THREE.Vector3() },
+    uGrain: grain.uGrain,
+    uRelief: grain.uRelief,
+  };
+  const inRoom = (shader: THREE.WebGLProgramParametersWithUniforms) => roomShader(shader, around);
   let seed = 7;
   const random = () => {
     seed = (seed * 16807) % 2147483647;
@@ -58,15 +123,21 @@ export function* createOffices(
     draw(canvas.getContext("2d")!, width, height);
     const texture = keep(new THREE.CanvasTexture(canvas));
     texture.colorSpace = THREE.SRGBColorSpace;
-    texture.anisotropy = 8;
+    texture.anisotropy = 4;
     if (repeat) {
       texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
       texture.repeat.set(...repeat);
     }
     return texture;
   };
-  const material = (color: string, roughness = 0.6, extra: THREE.MeshStandardMaterialParameters = {}) =>
-    keep(new THREE.MeshStandardMaterial({ color, roughness, ...extra }));
+  const material = (color: string, roughness = 0.6, extra: THREE.MeshStandardMaterialParameters = {}) => {
+    const made = keep(new THREE.MeshStandardMaterial({ color, roughness, ...extra }));
+    made.onBeforeCompile = inRoom;
+    return made;
+  };
+  /** A material whose painted picture is felt as well as seen: dark lines lie deeper. */
+  const relief = (map: THREE.Texture, roughness: number, depth: number, extra: THREE.MeshStandardMaterialParameters = {}) =>
+    material("#ffffff", roughness, { map, bumpMap: map, bumpScale: depth, ...extra });
   const glow = (color: string, strength: number) =>
     keep(new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(strength) }));
   const picture = (width: number, height: number, draw: Paint, strength = 1) =>
@@ -150,6 +221,33 @@ export function* createOffices(
     pen.strokeRect(0, 0, w, h);
   }, repeat);
 
+  const weave = (base: string, dark: string, repeat: [number, number]) => paint(128, 128, (pen, w, h) => {
+    pen.fillStyle = dark;
+    pen.fillRect(0, 0, w, h);
+    for (let i = 0; i < 16; i++) for (let n = 0; n < 16; n++) {
+      pen.fillStyle = base;
+      pen.globalAlpha = 0.6 + random() * 0.4;
+      if ((i + n) % 2) pen.fillRect(i * 8, n * 8 + 1, 8, 6);
+      else pen.fillRect(i * 8 + 1, n * 8, 6, 8);
+    }
+  }, repeat);
+  const blade = (base: string, light: string) => paint(128, 512, (pen, w, h) => {
+    pen.fillStyle = base;
+    pen.fillRect(0, 0, w, h);
+    pen.strokeStyle = light;
+    for (let i = 0; i < 40; i++) {
+      pen.globalAlpha = 0.1 + random() * 0.25;
+      pen.lineWidth = 1 + random() * 2;
+      pen.beginPath();
+      pen.moveTo(w / 2, i * 14);
+      pen.quadraticCurveTo(w * (i % 2 ? 0.8 : 0.2), i * 14 - 20, i % 2 ? w : 0, i * 14 - 70);
+      pen.stroke();
+    }
+    pen.globalAlpha = 0.7;
+    pen.fillStyle = light;
+    pen.fillRect(w / 2 - 3, 0, 6, h);
+  });
+
   const oak = material("#ffffff", 0.45, { map: wood("#a67c52", "#4a2f18", [1, 1]) });
   yield;
   const walnut = material("#ffffff", 0.4, { map: wood("#5a3d28", "#24140a", [1, 1]) });
@@ -159,24 +257,28 @@ export function* createOffices(
   const black = material("#101416", 0.38);
   const steel = material("#aeb9bb", 0.25, { metalness: 0.95 });
   const brass = material("#c99a55", 0.25, { metalness: 0.95 });
-  const leaf = material("#2c5f37", 0.55, { side: THREE.DoubleSide });
-  const leafLight = material("#5d8f45", 0.55, { side: THREE.DoubleSide });
-  const teal = material("#0b6a76", 0.85);
-  const coral = material("#e8593b", 0.6);
+  const leaf = relief(blade("#23482a", "#5b8a4d"), 0.42, 0.6, { side: THREE.DoubleSide });
+  const leafLight = relief(blade("#456b33", "#8fb067"), 0.42, 0.6, { side: THREE.DoubleSide });
+  const teal = relief(weave("#1a6670", "#0a3f47", [9, 9]), 0.95, 0.5);
+  const paper = [material("#1b5c65", 0.7), material("#b9543a", 0.7), material("#77402c", 0.75), material("#c9b078", 0.75), material("#3a4a52", 0.7)];
+  const coral = material("#cf5236", 0.5);
+  const felt = relief(weave("#c95439", "#8a3422", [9, 9]), 0.95, 0.5);
   const clay = material("#b9674a", 0.8);
   const soil = material("#20160f", 1);
   const glass = keep(new THREE.MeshStandardMaterial({
-    color: "#a8d4da", roughness: 0.04, metalness: 0.2, transparent: true, opacity: 0.14, depthWrite: false,
+    color: "#a8d4da", roughness: 0.04, metalness: 0.2, transparent: true, opacity: 0.1, depthWrite: false, 
   }));
+  glass.onBeforeCompile = inRoom;
 
   yield;
   const environment = new THREE.PMREMGenerator(renderer);
   const studio = new RoomEnvironment();
   const reflections = keep(environment.fromScene(studio, 0.03));
   scene.environment = reflections.texture;
+  around.uRoomEnv.value = reflections.texture;
   scene.environmentIntensity = 0.16;
   studio.dispose();
-  environment.dispose();
+  trash.push(environment);
 
   yield;
   const add = (
@@ -225,7 +327,7 @@ export function* createOffices(
     add(parent, new THREE.TorusGeometry(0.026, 0.006, 10, 24), surface, x + 0.05, y + 0.05, z);
   };
   const books = (parent: THREE.Object3D, x: number, y: number, z: number, width: number) => {
-    const covers = [teal, coral, pale, clay, black, walnut, white];
+    const covers = [...paper, pale, black, white];
     for (let at = 0; at < width;) {
       const thick = 0.022 + random() * 0.035;
       const tall = 0.19 + random() * 0.11;
@@ -369,7 +471,7 @@ export function* createOffices(
   // 1. The product designer's studio: oak, plants and a wall of ideas
   const studioRoom = room(OFFICES[0].angle, OFFICES[0].floor);
   shell(studioRoom, material("#d9d2c2", 0.9), material("#275b60", 0.9),
-    material("#ffffff", 0.42, { map: boards("#8f704e", "#3b2614", [3, 2.5]) }), "#ffe2ba");
+    relief(boards("#8f704e", "#3b2614", [3, 2.5]), 0.3, 1.2), "#fff0dc");
   yield;
   desk(studioRoom, oak, white);
   monitor(studioRoom, black);
@@ -409,7 +511,7 @@ export function* createOffices(
   plant(studioRoom, -3.5, 0, 14.4, 1.9);
   plant(studioRoom, 3.6, 0, 15.0, 1.5, clay);
   yield;
-  add(studioRoom, sheet(4.4, 3), material("#ffffff", 1, { map: speckle("#dccfb4", ["#c3b08d", "#efe6d2"], 6000, 1.6, [3, 2]) }), 0, 0.008, 16.7, flat);
+  add(studioRoom, sheet(4.4, 3), relief(speckle("#c9bca2", ["#a08d6c", "#efe6d2", "#b5a484"], 15000, 1.8, [4, 3]), 1, 3), 0, 0.008, 16.7, flat);
   chair(studioRoom, 1.75, 15.9, -2.2, teal);
 
   yield;
@@ -431,8 +533,8 @@ export function* createOffices(
       }
     }
   }, 1.5);
-  shell(denRoom, material("#1c2b30", 0.85), material("#14252a", 0.8),
-    material("#ffffff", 0.95, { map: speckle("#1e2c30", ["#2e4348", "#121c1f", "#24555c"], 9000, 1.4, [4, 3]) }), "#bfe9ee");
+  shell(denRoom, material("#2b4047", 0.85), material("#22393f", 0.8),
+    relief(speckle("#1e2c30", ["#2e4348", "#121c1f", "#24555c"], 15000, 1.6, [4, 3]), 1, 3), "#bfe9ee");
   yield;
   desk(denRoom, walnut, black, 2.9);
   monitor(denRoom, black);
@@ -472,22 +574,23 @@ export function* createOffices(
   shelf(denRoom, 0, 2.35, ROOM.back + 0.14, 2.6);
   plant(denRoom, 1.05, 2.37, ROOM.back + 0.15, 0.5, black);
   plant(denRoom, -3.6, 0, 15.6, 1.5, black);
-  chair(denRoom, -1.8, 15.95, 2.3, coral);
+  chair(denRoom, -1.8, 15.95, 2.3, felt);
 
   yield;
   // 3. The marketing lead's office: posters, a neon sign and launch plans
   const launchRoom = room(OFFICES[2].angle, OFFICES[2].floor);
-  shell(launchRoom, material("#e6d9c6", 0.9), material("#ffffff", 0.92, {
-    map: paint(512, 512, (pen, w, h) => {
-      pen.fillStyle = "#6f2f20";
+  shell(launchRoom, material("#e6d9c6", 0.9), relief(
+    paint(512, 512, (pen, w, h) => {
+      pen.fillStyle = "#5a3a2e";
       pen.fillRect(0, 0, w, h);
       for (let row = 0; row < 16; row++) for (let n = -1; n < 8; n++) {
         const shade = 0.8 + random() * 0.35;
-        pen.fillStyle = `rgb(${172 * shade}, ${82 * shade}, ${58 * shade})`;
+        pen.fillStyle = `rgb(${132 * shade}, ${90 * shade}, ${74 * shade})`;
         pen.fillRect(n * 64 + (row % 2) * 32 + 2, row * 32 + 2, 60, 28);
+        pen.fillStyle = "#2a120c";
+        for (let i = 0; i < 9; i++) pen.fillRect(n * 64 + (row % 2) * 32 + 4 + random() * 54, row * 32 + 4 + random() * 22, 1 + random() * 3, 1 + random() * 2);
       }
-    }, [5, 3]),
-  }), material("#ffffff", 0.5, { map: speckle("#cfc8ba", ["#e8593b", "#0b6a76", "#8d8676", "#ffffff"], 900, 6, [4, 3]) }), "#ffd8ae");
+    }, [5, 3]), 0.92, 5), material("#ffffff", 0.5, { map: speckle("#cfc8ba", ["#e8593b", "#0b6a76", "#8d8676", "#ffffff"], 900, 6, [4, 3]) }), "#ffecd6");
   yield;
   desk(launchRoom, white, brass);
   monitor(launchRoom, black);
@@ -540,7 +643,7 @@ export function* createOffices(
   add(launchRoom, block(1.9, 0.75, 0.24, 0.1), teal, -3.75, 0.5, 15.4, [0, Math.PI / 2, 0]);
   add(launchRoom, block(0.44, 0.4, 0.15, 0.07), coral, -3.45, 0.66, 14.9, [0, Math.PI / 2, 0.2]);
   plant(launchRoom, 3.6, 0, 14.6, 1.7, white);
-  chair(launchRoom, 1.8, 15.95, -2.3, coral);
+  chair(launchRoom, 1.8, 15.95, -2.3, felt);
 
   yield;
   // 4. The lobby, with the reception desk the steps rise from
@@ -548,11 +651,11 @@ export function* createOffices(
   {
     const { width, height, back, front } = HALL;
     const [depth, middle] = [front - back, (front + back) / 2];
-    add(lobby, sheet(width, depth), material("#ffffff", 0.16, { map: marble([5, 4]), envMapIntensity: 1.6 }), 0, 0, middle, flat);
+    add(lobby, sheet(width, depth), material("#ffffff", 0.1, { map: marble([5, 4]), envMapIntensity: 1.6 }), 0, 0, middle, flat);
     add(lobby, sheet(width, depth), material("#1b2a2e", 0.9), 0, height, middle, [Math.PI / 2, 0, 0]);
-    add(lobby, sheet(width, height), material("#0d2227", 0.8), 0, height / 2, back);
+    add(lobby, sheet(width, height), material("#1d3a40", 0.8), 0, height / 2, back);
     [-1, 1].forEach((side) =>
-      add(lobby, sheet(depth, height), material("#22393e", 0.7), (side * width) / 2, height / 2, middle, [0, -side * Math.PI / 2, 0]));
+      add(lobby, sheet(depth, height), material("#31494d", 0.7), (side * width) / 2, height / 2, middle, [0, -side * Math.PI / 2, 0]));
 
     yield;
     // Wooden slats, washed by light from below
@@ -613,7 +716,7 @@ export function* createOffices(
       plant(lobby, x + Math.sign(x) * 2.6, 0, 24.4, 3.0, clay);
     });
     [[-3.4, 5.6], [-2.2, 6.4], [-1.0, 5.3], [0.3, 6.1], [1.5, 5.4], [2.6, 6.5], [3.6, 5.7]].forEach(([x, y]) => {
-      add(lobby, new THREE.SphereGeometry(0.19, 28, 18), glow("#ffd4a0", 3.4), x, y, 14.6);
+      add(lobby, new THREE.SphereGeometry(0.19, 28, 18), glow("#ffd4a0", 6), x, y, 14.6);
       add(lobby, tube(0.007, 0.007, height - y), brass, x, (height + y) / 2, 14.6);
     });
 
@@ -636,22 +739,22 @@ export function* createOffices(
   // One set of lamps follows the camera from room to room.
   const lamps = new THREE.Group();
   scene.add(lamps);
-  const key = new THREE.SpotLight("#ffffff", 0, 0, 1, 0.7, 2);
+  const key = new THREE.SpotLight("#ffffff", 0, 0, 1, 1, 2);
   key.castShadow = true;
   key.shadow.mapSize.set(2048, 2048);
   key.shadow.bias = -0.0004;
   key.shadow.normalBias = 0.02;
-  key.shadow.radius = 5;
+  key.shadow.radius = 7;
   const warm = new THREE.PointLight("#ffffff", 0, 0, 2);
   const cool = new THREE.PointLight("#ffffff", 0, 0, 2);
   lamps.add(key, key.target, warm, cool);
   trash.push(key, warm, cool);
   const office = { key: [1.3, 3.2, 17.4], aim: [0, 0.7, 14.4], warm: [-1.3, 1.35, 15.0], cool: [0.6, 2.3, 14.2] };
   const light = [
-    { ...office, colors: ["#fff0d8", "#ffb776", "#9fe3e6"], power: [24, 1.0, 1.6] },
-    { ...office, colors: ["#d5f3f6", "#ff9a6b", "#2fd3da"], power: [15, 0.9, 5] },
-    { ...office, warm: [1.2, 1.35, 15.0], cool: [0.35, 2.45, 13.7], colors: ["#fff0dc", "#ffc08a", "#ff7a58"], power: [22, 1.0, 3.4] },
-    { key: [3.5, 8.4, 22], aim: [0, 0.8, 15], warm: [0, 4.6, 16.4], cool: [0, 7.4, 13.2], colors: ["#ffe9cc", "#ffc88c", "#ffb164"], power: [150, 24, 14] },
+    { ...office, colors: ["#fff0d8", "#ffb776", "#9fe3e6"], power: [21, 0.9, 0.1] },
+    { ...office, colors: ["#d5f3f6", "#ff9a6b", "#2fd3da"], power: [14, 0.6, 0.35] },
+    { ...office, warm: [1.2, 1.35, 15.0], cool: [0.35, 2.45, 13.7], colors: ["#fff0dc", "#ffc08a", "#ff7a58"], power: [19, 0.9, 0.7] },
+    { key: [3.5, 8.4, 22], aim: [0, 0.8, 15], warm: [0, 4.6, 16.4], cool: [0, 7.4, 13.2], colors: ["#ffe9cc", "#ffc88c", "#ffb164"], power: [210, 46, 26] },
   ];
   let lit = -1;
 
@@ -671,7 +774,15 @@ export function* createOffices(
       ];
     });
 
+  const pictures: THREE.Texture[] = [];
+
   return {
+    capture(index) {
+      const [low, high] = holes[index];
+      const eye = low.clone().add(high).multiplyScalar(0.5);
+      const seen = keep(environment.fromScene(scene, 0, 0.1, 60, { position: eye }));
+      pictures[index] = seen.texture;
+    },
     group,
     holes,
     count: rooms.length,
@@ -682,7 +793,12 @@ export function* createOffices(
         return;
       }
       const setting = light[index];
+      scene.environmentIntensity = pictures[index] ? [0.72, 1.3, 0.72, 1.5][index] * (index === 3 ? 1 : 0.35 + 0.65 * near) : 0.35;
+      around.uRoomEnv.value = pictures[index] ?? reflections.texture;
       if (lit !== index) {
+        around.uRoomLow.value.copy(holes[index][0]);
+        around.uRoomHigh.value.copy(holes[index][1]);
+        around.uRoomEye.value.copy(holes[index][0]).add(holes[index][1]).multiplyScalar(0.5);
         lit = index;
         lamps.rotation.copy(rooms[index].rotation);
         lamps.position.copy(rooms[index].position);
@@ -695,7 +811,7 @@ export function* createOffices(
         renderer.shadowMap.needsUpdate = true;
       }
       // The lights come on as the camera arrives.
-      const on = 0.12 + 0.88 * near;
+      const on = index === 3 ? 0.7 + 0.3 * near : 0.12 + 0.88 * near;
       key.intensity = setting.power[0] * on;
       warm.intensity = setting.power[1] * on;
       cool.intensity = setting.power[2] * on;

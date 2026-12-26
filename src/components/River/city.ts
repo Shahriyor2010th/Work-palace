@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { pageSize, readingDistance, type Journey, type Shot, type Stop } from "./journey";
+import { bakeGrain, bakeRelief, carShape, paintLeaves, treeShape } from "./surfaces";
 import { createOffices, DESK, OFFICES, SCREEN, type Offices } from "./offices";
 
 /** The office tower and its city behind the landing page. */
@@ -26,9 +27,8 @@ const ROAD = 14;
 const SPREAD = 7; // blocks in each direction
 
 const air = /* glsl */ `
-  const float uNight = 1.0; // the city also knows daylight: 0.0 is a hazy morning
   uniform float uTime;
-  uniform sampler2D uSky;
+  uniform sampler2D uSky, uGrain, uRelief;
   uniform vec3 uSun, uSkyTop, uSkyLow, uSunColor, uLamp;
 
   float hash(vec2 p) {
@@ -36,70 +36,87 @@ const air = /* glsl */ `
     q += dot(q, q.yzx + 33.33);
     return fract((q.x + q.y) * q.z);
   }
-  float noise(vec2 p) {
-    vec2 i = floor(p), f = fract(p);
-    f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x),
-      mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
-  }
-  float clouds(vec2 p) {
-    float sum = 0.0, size = 0.5;
-    for (int i = 0; i < 4; i++) {
-      sum += noise(p) * size;
-      p = mat2(1.6, 1.2, -1.2, 1.6) * p + 7.3;
-      size *= 0.5;
-    }
-    return sum;
-  }
   // One broken pixel would spread through the glow, so none may leave a shader.
   vec3 clean(vec3 color) {
     if (!(color.r + color.g + color.b < 1e4)) return uSkyLow;
     return clamp(color, 0.0, 12.0);
   }
+  const vec3 street = vec3(1.0, 0.6, 0.3); // the glow of a city seen from far away
   vec3 horizon(vec3 dir) {
-    float toSun = clamp(dot(dir.xz, normalize(uSun.xz)) / max(length(dir.xz), 1e-3), 0.0, 1.0);
-    return uSkyLow + uSunColor * pow(toSun, 4.0) * mix(0.22, 0.05, uNight);
-  }
-  vec3 paintSky(vec3 dir) {
-    float up = max(dir.y, 0.0);
-    vec3 color = mix(horizon(dir), uSkyTop, pow(up, 0.6));
-    float sun = max(dot(dir, uSun), 0.0);
-    color += uSunColor * (pow(sun, 10.0) * 0.28 + pow(sun, 350.0) * 2.0) * (1.0 - uNight);
-    if (up > 0.01) {
-      vec2 p = dir.xz / (up + 0.16) * 1.15 + uTime * vec2(0.012, 0.005);
-      float thick = smoothstep(0.42, 0.78, clouds(p));
-      float shade = clouds(p + uSun.xz * 0.22);
-      vec3 cloud = mix(mix(uSunColor, vec3(1.0), 0.5) * 1.1, mix(uSkyTop, uSkyLow, 0.55), shade);
-      cloud = mix(cloud, uSkyLow * 1.5, uNight);
-      color = mix(color, cloud, thick * smoothstep(0.02, 0.3, up) * 0.8);
-    }
-    return color;
+    float up = max(normalize(dir).y, 0.0);
+    return mix(uSkyLow, vec3(dot(uSkyLow, vec3(0.333))), 0.14) * 0.85 + street * 0.009 * exp(-up * 9.0);
   }
   // The painted sky, wrapped around the city
   vec3 sky(vec3 dir) {
     return textureLod(uSky, vec2(atan(dir.z, dir.x) / 6.28318 + 0.5, sqrt(clamp(dir.y, 0.0, 1.0))), 0.0).rgb;
   }
-  // What the city around looks like in glass and on wet streets
-  vec3 mirrored(vec3 dir) {
+
+  // Light of the street lamps: two rows along every street, one lamp each 22 meters
+  float lampLight(vec3 w, vec3 n) {
+    if (w.y > 24.0) return 0.0;
+    vec2 off = (fract(w.xz / PITCH) - 0.5) * PITCH;
+    vec2 to = (step(0.0, off) * 2.0 - 1.0) * 7.1 - off;
+    vec2 along = (0.5 - fract((w.xz - 14.0) / 22.0 + 0.5)) * 22.0;
+    float sum = 0.0;
+    for (int i = 0; i < 2; i++) {
+      vec3 l = i == 0 ? vec3(to.x, 6.8 - w.y, along.y) : vec3(along.x, 6.8 - w.y, to.y);
+      float far = dot(l, l);
+      l /= sqrt(far);
+      // Lamps shine downwards, and light creeps a little around every shape
+      sum += smoothstep(-0.12, 0.55, l.y) * max(dot(n, l) * 0.85 + 0.15, 0.0) * 60.0 / (far + 14.0);
+    }
+    return min(sum, 2.2);
+  }
+
+  // What stands around, as seen in glass and on wet streets. "rough" blurs it.
+  vec3 mirrored(vec3 dir, float rough) {
     vec3 color = sky(vec3(dir.x, abs(dir.y), dir.z));
     float turn = atan(dir.z, dir.x) * 9.0;
     float height = 0.03 + 0.2 * hash(vec2(floor(turn), 3.0));
     height = max(height, 0.02 + 0.13 * hash(vec2(floor(turn * 2.3), 9.0)));
-    float built = 1.0 - smoothstep(height - 0.006, height + 0.006, abs(dir.y));
+    float soft = 0.006 + rough * 0.12;
+    float built = 1.0 - smoothstep(height - soft, height + soft, abs(dir.y));
     vec2 at = vec2(turn * 14.0, dir.y * 90.0);
-    float lit = step(0.72, hash(floor(at))) * uNight;
-    vec3 wall = mix(uSkyLow, uSkyTop, 0.5) * mix(0.62, 0.7, uNight) + uLamp * lit * 0.05;
-    return mix(color, wall, built * 0.8);
+    vec2 pane = abs(fract(at) - 0.5);
+    float lit = step(0.74, hash(floor(at))) * step(max(pane.x, pane.y), 0.36);
+    lit = mix(lit, 0.12, clamp(rough * 5.0, 0.0, 1.0));
+    vec3 wall = horizon(dir) * 0.4 + vec3(1.0, 0.72, 0.45) * lit * 0.16;
+    return mix(color, wall, built * 0.9);
   }
-  // Distance and low ground both dissolve into the morning (or night) haze.
+  // The same with the tower in it, for the streets around its foot
+  vec3 mirroredTower(vec3 from, vec3 dir, float rough) {
+    vec3 color = mirrored(dir, rough);
+
+    // The tower itself, where it really stands
+    vec3 one = 1.0 / (dir + vec3(1e-5));
+    for (int i = 0; i < 2; i++) {
+      vec3 low = i == 0 ? vec3(-19.0, 9.6, -19.0) : vec3(-27.0, 0.0, -27.0);
+      vec3 high = i == 0 ? vec3(19.0, 170.0, 19.0) : vec3(27.0, 9.6, 27.0);
+      vec3 a = (low - from) * one, b = (high - from) * one;
+      vec3 near = min(a, b), away = max(a, b);
+      float enter = max(max(near.x, near.y), near.z);
+      if (enter < 0.5 || enter > min(min(away.x, away.y), away.z)) continue;
+      vec3 hit = from + dir * enter;
+      vec2 wallAt = vec2(near.x > near.z ? hit.z : hit.x, hit.y);
+      vec2 cell = i == 0 ? vec2(5.1, 3.95) : vec2(5.1, 9.6);
+      vec2 id = floor(wallAt / cell);
+      vec2 edge = abs(fract(wallAt / cell) - 0.5);
+      float on = i == 0 ? step(0.52, hash(id + 5.0)) : 0.75;
+      on *= 1.0 - smoothstep(i == 0 ? 0.36 : 0.46, 0.49, i == 0 ? max(edge.x, edge.y) : edge.x);
+      float blur = clamp(rough * enter * 0.12 + (i == 0 ? 0.35 : 0.8), 0.0, 1.0);
+      color = mix(vec3(0.012, 0.018, 0.02), (i == 0 ? vec3(0.42, 0.29, 0.17) : vec3(0.13, 0.1, 0.07)), mix(on, i == 0 ? 0.36 : 0.75, blur));
+    }
+    return color;
+  }
+  // Distance dissolves into the haze; near the streets it glows a little.
   vec3 haze(vec3 color, vec3 world) {
     vec3 ray = world - cameraPosition;
-    float far = length(ray) * mix(0.0013, 0.0018, uNight);
-    float low = exp(-max(world.y, 0.0) * 0.02) * 0.4;
-    far = far * far * (1.0 + 1.5 * far * far);
-    return clean(mix(color, horizon(ray), 1.0 - exp(-far * (1.0 + low * 2.0))));
+    float far = length(ray) * 0.0018;
+    float low = exp(-max(world.y, 0.0) * 0.025);
+    far = far * far * (1.0 + 1.5 * far * far) * (1.0 + low * 0.7);
+    return clean(mix(color, horizon(ray) + street * low * 0.016 * exp(-far * 1.3), 1.0 - exp(-far)));
   }
-`;
+`.replaceAll("PITCH", PITCH.toFixed(1));
 
 const skyVertex = /* glsl */ `
   uniform mat4 uUnproject;
@@ -115,11 +132,23 @@ const skyFragment = /* glsl */ `
   varying vec3 vRay;
   void main() {
     vec3 dir = normalize(vRay);
-    vec2 at = dir.xz / (max(dir.y, 0.0) + 0.3) * 200.0;
-    float luck = hash(floor(at));
-    float star = smoothstep(0.22, 0.0, length(fract(at) - 0.5)) * step(0.996, luck) * fract(luck * 991.0);
     vec3 color = sky(dir);
-    color += star * 0.9 * smoothstep(0.1, 0.5, dir.y) * (1.0 - smoothstep(0.03, 0.12, color.g));
+    float clear = 1.0 - smoothstep(0.02, 0.05, color.g);
+    vec2 at = dir.xz / (max(dir.y, 0.0) + 0.3) * 260.0;
+    float luck = hash(floor(at));
+    float star = smoothstep(0.2, 0.0, length(fract(at) - 0.5)) * step(0.9965, luck) * pow(fract(luck * 991.0), 3.0);
+    color += star * mix(vec3(0.7, 0.85, 1.0), vec3(1.0, 0.86, 0.7), fract(luck * 77.0)) * smoothstep(0.12, 0.6, dir.y) * clear;
+    // The moon, with its seas and a soft ring in the thin clouds
+    float toMoon = dot(dir, uSun);
+    vec3 side = normalize(cross(uSun, vec3(0.0, 1.0, 0.0)));
+    vec2 face = vec2(dot(dir, side), dot(dir, cross(side, uSun))) / 0.021;
+    float round = dot(face, face);
+    if (toMoon > 0.0) {
+      float seas = texture2D(uGrain, face * 0.11 + 0.37).r;
+      float disc = 1.0 - smoothstep(0.92, 1.0, round);
+      color = mix(color, vec3(1.0, 0.96, 0.88) * (0.95 - 0.5 * seas) * sqrt(max(1.0 - round * 0.6, 0.0)) * 1.5, disc);
+      color += vec3(0.5, 0.62, 0.72) * (0.10 / (1.0 + round * 0.25) + 0.012 * pow(toMoon, 30.0)) * (1.0 - disc);
+    }
     gl_FragColor = vec4(clean(color), 1.0);
   }
 `;
@@ -130,14 +159,29 @@ const paintVertex = /* glsl */ `
 const paintFragment = /* glsl */ `
   ${air}
   varying vec2 vUv;
+  float clouds(vec2 p) {
+    vec2 warp = vec2(textureLod(uGrain, p * 0.7, 0.0).r, textureLod(uGrain, p * 0.7 + 0.4, 0.0).r) - 0.5;
+    return textureLod(uGrain, p + warp * 0.05, 0.0).r * 0.72 + textureLod(uGrain, p * 3.7 + warp * 0.2, 0.0).r * 0.28;
+  }
   void main() {
     float turn = (vUv.x - 0.5) * 6.28318;
     float up = vUv.y * vUv.y;
-    gl_FragColor = vec4(paintSky(vec3(vec2(cos(turn), sin(turn)) * sqrt(1.0 - up * up), up).xzy), 1.0);
+    vec3 dir = vec3(vec2(cos(turn), sin(turn)) * sqrt(1.0 - up * up), up).xzy;
+    vec3 color = mix(horizon(dir), uSkyTop, pow(up, 0.5));
+    vec2 p = dir.xz / (up + 0.2) * 0.13 + uTime * vec2(0.0011, 0.0005);
+    float body = clouds(p);
+    float thick = smoothstep(0.42, 0.74, body);
+    // Clouds are lit by the city from below and by the moon from the side
+    float shade = clamp((body - clouds(p + uSun.xz * 0.018)) * 3.0 + 0.5, 0.0, 1.0);
+    vec3 cloud = horizon(dir) * 0.95 + street * 0.012 * exp(-up * 2.5)
+      + vec3(0.5, 0.65, 0.75) * shade * (0.03 + 0.07 * pow(max(dot(dir, uSun), 0.0), 6.0));
+    color = mix(color, cloud, thick * smoothstep(0.02, 0.22, up) * 0.85);
+    gl_FragColor = vec4(color, 1.0);
   }
 `;
 
 const buildingVertex = /* glsl */ `
+  invariant gl_Position;
   attribute vec3 aAt, aSize;
   attribute vec4 aLook; // floor height, seed, 1 for the tower, 1 for a red beacon or 2 for a lamp
   varying vec3 vWorld, vLocal, vNormal3, vSize;
@@ -170,36 +214,60 @@ const buildingFragment = /* glsl */ `
     vec2 inside = step(low, p) * step(p, high);
     return inside.x * inside.y;
   }
+  // Real lamps differ: warm bulbs, neutral office panels, a few cold tubes
+  vec3 lampColor(float tone, float hero) {
+    vec3 color = mix(vec3(1.0, 0.46, 0.17), vec3(1.0, 0.68, 0.38), smoothstep(0.0, 0.45, tone + hero * 0.32));
+    return mix(color, vec3(0.86, 0.93, 1.0), smoothstep(0.84, 0.9, tone));
+  }
 
   // Real rooms behind the glass: the view ray is followed to a wall, floor or ceiling.
-  vec3 room(vec2 at, vec3 ray, vec3 box, float seed, float detail) {
+  vec3 room(vec2 at, vec3 ray, vec3 box, float seed, float detail, float hero) {
     vec2 id = floor(at / box.xy);
     vec3 from = vec3(at - id * box.xy, 0.0);
-    float pick = hash(id + seed * 91.0);
+    // Whole floors tend to be busy or empty together
+    float pick = hash(id + seed * 91.0) * 0.65 + hash(vec2(id.y, seed * 57.0)) * 0.35;
     float tone = hash(id * 1.7 + seed * 37.0);
-    float on = step(mix(0.35, 0.5, uNight), pick);
-    vec3 lamp = mix(uLamp, vec3(0.86, 0.95, 1.0), step(0.68, tone) * 0.8);
+    float on = step(mix(0.56, 0.47, hero), pick);
+    float power = on * mix(0.25, 1.0, hash(id * 3.1 + seed * 11.0));
+    vec3 lamp = lampColor(tone, hero);
 
     vec3 reach = (step(0.0, ray) * box - from) / (ray + vec3(1e-5) * sign(ray + 1e-6));
     float t = min(reach.x, min(reach.y, reach.z));
     vec3 hit = from + ray * t;
+    vec3 share = hit / box;
     vec3 color;
+    float glare = 0.0;
+    // Corners get less light than the middle of a wall
+    vec3 corner = 1.0 - 0.45 * exp(-min(share, 1.0 - share) * 9.0);
     if (t == reach.y) {
-      if (ray.y > 0.0) { // ceiling with light panels
+      if (ray.y > 0.0) { // ceiling with light panels between tiles
         vec2 cell = abs(fract(hit.xz / vec2(box.x * 0.5, 2.3)) - 0.5);
-        color = vec3(0.62) + lamp * on * 2.6 * step(cell.x, 0.3) * step(cell.y, 0.13);
+        color = vec3(0.62) * corner.x * corner.z;
+        glare = step(cell.x, 0.27) * step(cell.y, 0.1);
       } else {
-        color = mix(vec3(0.16, 0.2, 0.21), vec3(0.34, 0.24, 0.16), tone);
+        color = mix(vec3(0.13, 0.14, 0.145), vec3(0.3, 0.2, 0.13), tone) * corner.x * corner.z;
+        color *= 0.75 + 0.5 * texture2D(uGrain, hit.xz * 0.21).b;
       }
     } else if (t == reach.z) {
-      color = mix(vec3(0.72, 0.68, 0.6), vec3(0.26, 0.46, 0.48), step(0.7, tone));
-      vec2 wall = hit.xy / box.xy;
-      color = mix(color, vec3(0.16, 0.13, 0.11), rect(wall, vec2(0.12, 0.0), vec2(0.27, 0.62)));       // door
-      color = mix(color, vec3(0.9, 0.42, 0.3), rect(wall, vec2(0.48, 0.42), vec2(0.78, 0.7)) * 0.7); // picture
+      float style = hash(id * 4.7 + seed);
+      color = style < 0.55 ? vec3(0.62, 0.59, 0.54) : style < 0.8 ? vec3(0.34, 0.42, 0.43) : vec3(0.44, 0.31, 0.22);
+      vec2 wall = share.xy;
+      float door = 0.08 + 0.1 * tone;
+      color = mix(color, vec3(0.13, 0.09, 0.07), rect(wall, vec2(door, 0.0), vec2(door + 0.13, 0.62)));
+      if (style < 0.4) { // framed print
+        float art = hash(floor(wall * vec2(9.0, 7.0)) + id);
+        color = mix(color, mix(vec3(0.16, 0.24, 0.27), vec3(0.55, 0.4, 0.28), art), rect(wall, vec2(0.5, 0.42), vec2(0.74, 0.7)));
+      } else { // shelves full of books and folders
+        vec2 book = vec2(wall.x * 46.0, wall.y * 6.5);
+        float spine = hash(floor(book) + id * 7.0);
+        vec3 cover = mix(vec3(0.07, 0.09, 0.1), mix(vec3(0.5, 0.45, 0.38), vec3(0.32, 0.14, 0.1), step(0.75, spine)), step(0.42, spine));
+        cover = mix(cover, vec3(0.05, 0.035, 0.025), step(fract(book.y), 0.12) + step(0.5 + 0.4 * spine, fract(book.y)));
+        color = mix(color, cover, rect(wall, vec2(0.45, 0.02), vec2(0.88, 0.74)));
+      }
+      color *= corner.x * corner.y;
     } else {
-      color = vec3(0.56, 0.53, 0.48);
+      color = vec3(0.54, 0.51, 0.46) * corner.y * corner.z;
     }
-    color *= 1.0 - 0.07 * hit.z;
 
     // Desks, screens and people stand between the window and the back wall.
     if (detail > 0.02) {
@@ -211,32 +279,40 @@ const buildingFragment = /* glsl */ `
           float luck = hash(id * 2.3 + float(layer) * 17.0 + seed);
           float seat = box.x * (0.25 + 0.5 * luck);
           vec2 p = vec2(q.x - seat, q.y - 0.55);
-          float desk = rect(p, vec2(-1.1, 0.7), vec2(1.1, 0.78)) + rect(p, vec2(-1.0, 0.0), vec2(-0.93, 0.7))
-            + rect(p, vec2(0.93, 0.0), vec2(1.0, 0.7));
-          color = mix(color, vec3(0.3, 0.22, 0.15), min(desk, 1.0) * detail);
-          float screen = rect(p, vec2(-0.72, 0.9), vec2(-0.02, 1.32));
-          color = mix(color, vec3(0.3, 0.75, 0.8) * (0.7 + on), screen * detail);
+          float desk = rect(p, vec2(-1.1, 0.71), vec2(1.1, 0.76)) + rect(p, vec2(-1.04, 0.0), vec2(-1.0, 0.71))
+            + rect(p, vec2(1.0, 0.0), vec2(1.04, 0.71)) + rect(p, vec2(0.55, 0.1), vec2(1.0, 0.7));
+          color = mix(color, vec3(0.24, 0.17, 0.11), min(desk, 1.0) * detail);
+          color = mix(color, vec3(0.03), (rect(p, vec2(-0.74, 0.88), vec2(0.0, 1.34)) + rect(p, vec2(-0.41, 0.76), vec2(-0.33, 0.9))) * detail);
+          float lines = step(0.45, fract(p.y * 17.0)) * step(p.x, -0.66 + 0.5 * hash(vec2(floor(p.y * 17.0), luck)));
+          color = mix(color, vec3(0.3, 0.42, 0.5) * (0.35 + 0.6 * lines) * (0.4 + on), rect(p, vec2(-0.72, 0.9), vec2(-0.02, 1.32)) * detail);
           if (luck > 0.38) {
             bool stands = luck > 0.72;
             float walk = stands ? sin(uTime * 0.35 + luck * 40.0) * 1.1 : sin(uTime * 0.8 + luck * 30.0) * 0.03;
             vec2 b = p - vec2(stands ? walk : 0.42, stands ? 0.42 : 0.0);
-            float person = 1.0 - smoothstep(0.12, 0.15, length((b - vec2(0.0, 1.28)) * vec2(1.0, 0.85)));
-            vec2 torso = abs(b - vec2(0.0, 0.78)) - vec2(0.13, 0.22);
-            person = max(person, 1.0 - smoothstep(0.08, 0.11, length(max(torso, 0.0))));
-            if (stands) person = max(person, rect(b, vec2(-0.14, -0.42), vec2(0.14, 0.6)));
-            vec3 shirt = mix(vec3(0.05, 0.15, 0.18), vec3(0.75, 0.25, 0.16), step(0.86, luck));
-            color = mix(color, shirt, person * detail);
+            vec2 skull = (b - vec2(0.0, 1.3)) * vec2(1.25, 1.0);
+            float head = 1.0 - smoothstep(0.105, 0.125, length(skull));
+            float slim = mix(0.12, 0.17, smoothstep(0.55, 1.0, b.y));
+            float body = (1.0 - smoothstep(slim, slim + 0.03, abs(b.x))) * step(0.45, b.y) * (1.0 - smoothstep(1.06, 1.14, b.y + abs(b.x) * 0.5));
+            float arms = rect(vec2(abs(b.x), b.y), vec2(0.17, 0.52), vec2(0.225, 1.02));
+            float legs = stands ? rect(vec2(abs(b.x), b.y), vec2(0.02, -0.42), vec2(0.115, 0.5)) : rect(p - vec2(0.42, 0.0), vec2(-0.25, 0.4), vec2(0.25, 0.5));
+            vec3 shirt = luck < 0.52 ? vec3(0.42, 0.44, 0.46) : luck < 0.66 ? vec3(0.05, 0.08, 0.12) : luck < 0.88 ? vec3(0.13, 0.2, 0.22) : vec3(0.36, 0.13, 0.09);
+            float shape = 0.55 + 0.45 * sqrt(max(1.0 - pow(b.x / 0.24, 2.0), 0.0));
+            color = mix(color, vec3(0.035, 0.04, 0.05) * shape, legs * detail);
+            color = mix(color, shirt * shape, max(body, arms) * detail);
+            vec3 skin = mix(vec3(0.5, 0.31, 0.21), vec3(0.2, 0.11, 0.07), step(0.5, fract(luck * 13.0)));
+            color = mix(color, mix(skin, vec3(0.04, 0.025, 0.02), step(0.015, skull.y + abs(skull.x) * 0.3)) * shape, head * detail);
           }
         }
       }
     }
-    vec3 dayLight = vec3(0.17) * (1.0 - uNight) * exp(-hit.z * 0.12);
-    return color * (dayLight + lamp * on * mix(0.36, 0.5, uNight) * (1.25 - 0.13 * hit.z) + 0.015);
+    // Daylight never comes here: the panels light the room, and light bounces off the floor.
+    float fall = (0.62 + 0.38 * share.y) * (1.2 - 0.1 * hit.z);
+    return color * (lamp * power * fall * 0.62 + vec3(0.010, 0.014, 0.017)) + lamp * power * glare * 1.7;
   }
 
   void main() {
     if (vLook.w > 0.5) {
-      vec3 shine = vLook.w > 1.5 ? uLamp * 5.0 : uBeacon * (0.4 + 5.0 * pow(0.5 + 0.5 * sin(uTime * 2.2 + vLook.y * 6.0), 6.0));
+      vec3 shine = vLook.w > 1.5 ? vec3(1.0, 0.72, 0.42) * (vNormal3.y < -0.5 ? 7.0 : 0.25) : uBeacon * (0.4 + 5.0 * pow(0.5 + 0.5 * sin(uTime * 2.2 + vLook.y * 6.0), 6.0));
       gl_FragColor = vec4(haze(shine, vWorld), 1.0);
       return;
     }
@@ -247,79 +323,136 @@ const buildingFragment = /* glsl */ `
     }
     vec3 n = vNormal3;
     float hero = vLook.z;
+    float seed = vLook.y;
     bool sideX = abs(n.x) > 0.5;
     float width = sideX ? vSize.z : vSize.x;
     vec2 at = vec2(sideX ? vLocal.z : vLocal.x, vLocal.y);
     float bay = width / max(floor(width / mix(3.2, 1.7, hero) + 0.5), 1.0);
     vec2 cell = at / vec2(bay, vLook.x);
-    vec2 grid = vLocal.xz / 4.0;
     // Measured before any branch, so that the branches below can really skip work
     vec2 pixel = fwidth(cell);
-    vec2 gridPixel = fwidth(grid);
+    bool top = abs(n.y) > 0.5;
+    vec2 skin = top ? vWorld.xz : vec2(sideX ? vWorld.z : vWorld.x, vWorld.y);
+    vec4 stains = texture2D(uGrain, skin / 31.0 + seed);
+    vec4 fine = texture2D(uGrain, skin / 3.1);
+    float runs = texture2D(uGrain, skin / vec2(5.0, 70.0) + seed).r; // where rain ran down the wall
+    float meters = max(fwidth(skin.x), fwidth(skin.y));
+
     vec3 view = normalize(vWorld - cameraPosition);
-    float sun = max(dot(n, uSun), 0.0);
-    float close = exp(-vWorld.y * 0.12); // darker where walls meet the street
-    vec3 ambient = mix(uSkyLow, uSkyTop, 0.5) * 0.9 + uLamp * close * uNight * 0.3;
-    vec3 light = ambient + uSunColor * sun * mix(1.25, 0.04, uNight);
-    vec3 tint = mix(uFrame, uFrame * mix(vec3(0.72, 0.84, 0.86), vec3(1.0, 0.86, 0.72), vLook.y), 1.0 - hero);
+    float moon = max(dot(n, uSun), 0.0);
+    // Between buildings little of the sky is seen, but the street shines up.
+    float open = mix(0.35, 1.0, smoothstep(0.0, 70.0, vWorld.y));
+    float close = exp(-vWorld.y * 0.09);
+    vec3 light = mix(uSkyLow, uSkyTop, 0.35 - 0.35 * n.y) * open * 1.15 + vec3(0.42, 0.56, 0.68) * moon * 0.075
+      + vec3(1.0, 0.66, 0.38) * (close * 0.045 + lampLight(vWorld, n) * 0.42);
+
+    // Neighbours come as glass towers, concrete with window bands, and brick or stone.
+    float kind = hash(vec2(seed * 77.0, 4.0));
+    float stone = (1.0 - hero) * step(0.58, kind);
+    float bands = (1.0 - hero) * step(0.3, kind) * (1.0 - stone);
+    float shade = hash(vec2(seed * 31.0, 8.0));
+    vec3 wall = uFrame * 0.55;
+    if (hero < 0.5) {
+      wall = stone > 0.5 ? (shade < 0.4 ? vec3(0.3, 0.13, 0.085) : shade < 0.7 ? vec3(0.42, 0.35, 0.26) : vec3(0.2, 0.13, 0.1))
+        : bands > 0.5 ? mix(vec3(0.34, 0.34, 0.32), vec3(0.5, 0.46, 0.4), shade) : mix(vec3(0.1, 0.12, 0.13), vec3(0.2, 0.19, 0.17), shade);
+    }
+    if (vLook.x > 50.0) wall = vec3(0.07, 0.075, 0.08);
+    float metal = max(hero, (1.0 - stone) * (1.0 - bands));
+    float dirt = mix(1.0, 0.55 + 0.75 * stains.r, 1.0 - metal * 0.6) * mix(1.0, 0.7 + 0.45 * runs, top ? 0.0 : 1.0 - metal * 0.5);
+    dirt *= 0.86 + 0.28 * fine.b;
+    if (stone > 0.5 && !top && meters < 0.12) { // single bricks, when near enough to see them
+      vec2 brick = vec2(skin.x / 0.42, skin.y / 0.14);
+      brick.x += 0.5 * mod(floor(brick.y), 2.0);
+      float mortar = max(step(fract(brick.x), 0.05), step(fract(brick.y), 0.13));
+      dirt *= mix(1.0, mix(0.78 + 0.4 * hash(floor(brick)), 1.35, mortar), 1.0 - smoothstep(0.04, 0.12, meters));
+    }
     vec3 color;
 
-    if (abs(n.y) > 0.5) {
-      float joint = max(stripe(grid.x, 0.03, gridPixel.x), stripe(grid.y, 0.03, gridPixel.y));
-      color = tint * 0.72 * light * (1.0 - joint * 0.3);
+    if (top) {
+      // Roofs: gravel and tar, dark where water stands
+      float edge = min(min(vLocal.x, vSize.x - vLocal.x), min(vLocal.z, vSize.z - vLocal.z));
+      vec3 roof = mix(vec3(0.16, 0.155, 0.15), vec3(0.09, 0.095, 0.1), smoothstep(0.4, 0.7, stains.r)) * (0.7 + 0.6 * fine.g);
+      roof = mix(roof, wall, step(edge, 0.45) * step(6.0, vSize.x));
+      roof *= 1.0 - 0.45 * exp(-abs(edge - 0.45) * 1.6) * step(0.45, edge);
+      color = roof * light;
+      float wet = smoothstep(0.62, 0.7, stains.r) * step(0.6, edge);
+      color = mix(color, mirrored(reflect(view, n), 0.05), wet * (0.05 + 0.6 * pow(1.0 + view.y, 4.0)));
     } else {
       float tall = vLook.x;
-      // Neighbours come as glass towers, buildings in bands, and stone with single windows.
-      float kind = hash(vec2(vLook.y * 77.0, 4.0));
-      float stone = (1.0 - hero) * step(0.62, kind);
-      float bands = (1.0 - hero) * step(0.32, kind) * (1.0 - stone);
       float solid = vLook.x > 50.0 || vLook.x < 0.1 ? 1.0 : 0.0; // masts, fins and machines
       float bars = stripe(cell.x + 0.03, 0.06 + 0.4 * stone, pixel.x);
       float slab = stripe(cell.y + 0.02, mix(0.2 + 0.25 * bands + 0.2 * stone, 0.15, hero), pixel.y);
       float rail = stripe(cell.y - 0.74, 0.016, pixel.y) * hero;
       float frame = max(1.0 - (1.0 - bars) * (1.0 - slab) * (1.0 - rail), solid);
 
-      color = tint * light;
+      vec3 surface = wall * dirt * light;
+      // Joints between the plates of a wall, and ledges that catch the light
+      float joint = stripe(cell.x / 3.0, 0.012, pixel.x / 3.0) * bands + stripe(cell.y - 0.2, 0.025, pixel.y) * bands;
+      surface *= 1.0 - 0.45 * min(joint, 1.0) * (1.0 - smoothstep(0.1, 0.5, pixel.y));
+      if (metal > 0.5) {
+        float brushed = texture2D(uGrain, skin * vec2(3.0, 0.05)).b;
+        float grazing = pow(1.0 - clamp(-dot(view, n), 0.0, 1.0), 5.0);
+        surface = surface * 0.7 + uFrame * mirrored(reflect(view, n), 0.35) * (0.22 + 0.5 * grazing) * (0.6 + 0.8 * brushed);
+      }
+      color = surface;
       if (frame < 0.98) {
       // Every pane sits a hair off true, which is what breaks up reflections in real glass.
       vec2 pane = floor(cell);
-      vec2 off = (vec2(hash(pane + vLook.y * 50.0), hash(pane * 1.3 + 8.0)) - 0.5) * 0.022;
+      vec2 off = (vec2(hash(pane + seed * 50.0), hash(pane * 1.3 + 8.0)) - 0.5) * 0.022;
+      off += (texture2D(uRelief, at * 0.055).ba - 0.5) * 0.004; // and is not perfectly flat
       off *= 1.0 - smoothstep(0.3, 1.2, max(pixel.x, pixel.y));
       vec3 normal = normalize(n + (sideX ? vec3(0.0, off.x, off.y) : vec3(off.y, off.x, 0.0)));
       vec3 bounce = reflect(view, normal);
       float facing = clamp(-dot(view, normal), 0.0, 1.0);
-      float mirror = mix(0.34, 0.1, uNight) + 0.66 * pow(1.0 - facing, 5.0);
+      float mirror = 0.09 + 0.8 * pow(1.0 - facing, 5.0);
 
       vec3 ray = vec3(sideX ? view.z : view.x, view.y, max(-dot(view, n), 0.002));
       vec3 box = vec3(bay * mix(2.0, 3.0, hero), tall, 6.5);
       float detail = hero * (1.0 - smoothstep(0.03, 0.16, pixel.x));
       float blur = smoothstep(0.35, 1.5, max(pixel.x, pixel.y));
-      vec3 inside = blur < 0.99 ? room(at, ray, box, vLook.y, detail) : vec3(0.0);
+      vec3 inside = blur < 0.99 ? room(at, ray, box, seed, detail, hero) : vec3(0.0);
       // Too far to tell rooms apart: settle on their average instead of shimmering.
-      vec3 average = mix(vec3(0.07, 0.09, 0.095), uLamp * 0.3, uNight * 0.9);
+      vec3 average = lampColor(shade * 0.8, hero) * mix(0.09, 0.15, hero);
       inside = mix(inside, average, blur);
-      vec3 glass = inside * vec3(0.8, 0.95, 0.95) * (1.0 - mirror) + mirrored(bounce) * mirror * mix(vec3(0.4, 0.62, 0.72), vec3(1.15), uNight);
-      float blind = hash(pane + 40.0 + vLook.y * 9.0);
-      float drop = step(0.8, blind) * step(1.0 - (blind - 0.8) * 3.0, fract(cell.y))
-        * (1.0 - smoothstep(0.3, 1.0, pixel.y));
-      glass = mix(glass, vec3(0.72, 0.68, 0.6) * (light * 0.7 + uLamp * uNight * 0.12), drop * 0.85);
+      float grime = 0.8 + 0.2 * stains.r;
+      vec3 glass = inside * vec3(0.84, 0.95, 0.93) * grime * (1.0 - mirror) + mirrored(bounce, 0.14) * mirror * 1.2;
+
+      // Some blinds are half down; the light behind shines through their slats.
+      float blind = hash(pane + 40.0 + seed * 9.0);
+      float drop = step(0.78, blind) * step(1.0 - (blind - 0.78) * 3.2, fract(cell.y)) * (1.0 - smoothstep(0.3, 1.0, pixel.y));
+      float slat = mix(0.75 + 0.25 * step(0.35, fract(at.y * 14.0)), 0.9, smoothstep(0.02, 0.08, pixel.y));
+      glass = mix(glass, vec3(0.5, 0.47, 0.42) * slat * (light * 0.8 + inside * 0.55), drop * 0.88);
 
       // Hovering a field of work turns on red light in some of the offices.
       vec2 office = floor(cell / vec2(2.0, 1.0));
       float chosen = hero * uPick.y * step(0.8, hash(office + uPick.x * 13.7)) * step(12.0, vWorld.y);
       glass = mix(glass, uRed * (0.75 + 1.5 * dot(inside, vec3(0.333)) + 0.4 * sin(uTime * 2.0 + office.y)), chosen * 0.9);
 
-      // Mullions stand proud of the glass and throw a thin line of shade beside them.
-      float shade = stripe(cell.x + 0.03 - 0.06, 0.05, pixel.x) * 0.35 * hero;
-      float gleam = pow(max(dot(reflect(view, n), uSun), 0.0), 60.0) * (1.0 - uNight);
-      color = mix(glass * (1.0 - shade), tint * light, frame) + uSunColor * gleam * 0.8;
+      // Panes lie behind the wall: the top and one side are in shade, the sill is not.
+      vec2 inPane = fract(cell);
+      float deep = 1.0 - (0.5 * smoothstep(0.86, 1.0, inPane.y) + 0.3 * smoothstep(0.12, 0.0, inPane.x - 0.06)) * (1.0 - smoothstep(0.1, 0.5, pixel.y));
+      color = mix(glass * deep, surface, frame);
       }
     }
-    // A line of light along the roof edges of some buildings
-    float edge = step(abs(n.y), 0.5) * step(vSize.y - 0.5, vLocal.y) * step(0.7, fract(vLook.y * 9.0)) * step(8.0, vSize.y);
-    color += mix(uLamp, uSkyLow * 9.0, step(0.85, fract(vLook.y * 9.0))) * edge * 1.6;
-    color *= 1.0 - close * 0.25 * (1.0 - uNight);
+    // A line of light along the roof edges of a few buildings
+    float edgeLight = step(abs(n.y), 0.5) * step(vSize.y - 0.35, vLocal.y) * step(0.86, fract(seed * 9.0)) * step(8.0, vSize.y);
+    color += mix(vec3(1.0, 0.74, 0.45), uSkyLow * 7.0, step(0.94, fract(seed * 9.0))) * edgeLight;
     gl_FragColor = vec4(haze(color, vWorld), 1.0);
+  }
+`;
+
+// Only the shape of the city, drawn first: walls hidden behind other walls then cost nothing.
+const shapeFragment = /* glsl */ `
+  varying vec3 vWorld;
+  varying vec4 vLook;
+  uniform vec3 uHoles[8];
+  void main() {
+    if (vLook.z > 0.5 && vLook.w < 0.5) {
+      for (int i = 0; i < 4; i++) {
+        if (all(greaterThan(vWorld, uHoles[i * 2])) && all(lessThan(vWorld, uHoles[i * 2 + 1]))) discard;
+      }
+    }
+    gl_FragColor = vec4(0.0);
   }
 `;
 
@@ -335,114 +468,305 @@ const groundFragment = /* glsl */ `
   varying vec3 vWorld;
   void main() {
     vec2 p = vWorld.xz;
-    vec2 street = abs(fract(p / ${PITCH.toFixed(1)}) - 0.5) * ${PITCH.toFixed(1)}; // meters from a street's middle
+    vec2 street2 = abs(fract(p / PITCH) - 0.5) * PITCH; // meters from a street's middle
     float edge = max(fwidth(p.x) + fwidth(p.y), 0.02);
-    float road = 1.0 - smoothstep(-edge, edge, min(street.x, street.y) - ${(ROAD / 2).toFixed(1)});
-    vec2 block = floor(p / ${PITCH.toFixed(1)} + 0.5);
+    float middle = min(street2.x, street2.y), across = max(street2.x, street2.y);
+    float along = street2.x < street2.y ? p.y : p.x;
+    float road = 1.0 - smoothstep(-edge, edge, middle - HALF);
+    vec2 block = floor(p / PITCH + 0.5);
     float park = step(max(abs(block.x), abs(block.y)), 1.0) * step(0.5, max(abs(block.x), abs(block.y)));
 
-    vec2 paver = abs(fract(p / 2.0) - 0.5);
-    float joint = smoothstep(0.47, 0.49, max(paver.x, paver.y)) * (1.0 - smoothstep(0.2, 1.2, edge));
-    vec3 stone = vec3(0.62, 0.58, 0.5) * (1.0 - 0.18 * joint) * (0.92 + 0.16 * hash(floor(p / 2.0)));
-    vec2 path = abs(fract((p + 0.5 * ${PITCH.toFixed(1)}) / ${PITCH.toFixed(1)}) - 0.5) * ${PITCH.toFixed(1)};
-    float lawn = park * smoothstep(3.0, 3.4, min(path.x, path.y)) * smoothstep(11.0, 11.6, min(street.x, street.y));
-    vec3 grass = mix(vec3(0.16, 0.27, 0.13), vec3(0.24, 0.35, 0.17), noise(p * 0.35)) * (0.85 + 0.3 * noise(p * 3.0));
+    vec4 wide = texture2D(uGrain, p / 53.0);
+    vec4 mid = texture2D(uGrain, p / 11.0);
+    vec4 near = texture2D(uGrain, p / 1.7);
+    vec4 bump = texture2D(uRelief, p / 1.7);
+
+    // Pavement: stone slabs, each a little different, with dirt in the joints
+    vec2 slab = p / vec2(1.2, 0.8);
+    slab.x += 0.5 * mod(floor(slab.y), 2.0);
+    vec2 toJoint = abs(fract(slab) - 0.5);
+    float sharp = 1.0 - smoothstep(0.1, 0.7, edge);
+    float joint = smoothstep(0.478, 0.492, max(toJoint.x, toJoint.y)) * sharp;
+    vec3 stone = vec3(0.36, 0.345, 0.32) * (0.72 + 0.4 * hash(floor(slab)) * sharp + 0.2 * (1.0 - sharp));
+    stone *= (0.65 + 0.6 * mid.r) * (0.75 + 0.5 * near.g) * (1.0 - 0.6 * joint);
+    // The kerb, a lighter line with its own shadow on the road
+    float kerb = smoothstep(HALF - edge, HALF, middle) * (1.0 - smoothstep(HALF + 0.3, HALF + 0.3 + edge, middle));
+    stone = mix(stone, vec3(0.44, 0.43, 0.41) * (0.7 + 0.5 * near.g), kerb);
+
+    vec2 path = abs(fract((p + 0.5 * PITCH) / PITCH) - 0.5) * PITCH;
+    float lawn = park * smoothstep(3.0, 3.4, min(path.x, path.y)) * smoothstep(11.0, 11.6, middle);
+    vec4 blades = texture2D(uGrain, p / vec2(0.9, 1.3));
+    vec3 grass = mix(vec3(0.035, 0.075, 0.02), vec3(0.11, 0.15, 0.045), mid.r) * (0.35 + 0.9 * blades.b + 0.4 * blades.g);
+    grass = mix(grass, vec3(0.13, 0.1, 0.06), smoothstep(0.68, 0.8, wide.r) * 0.6);
     vec3 color = mix(stone, grass, lawn);
 
-    vec3 tar = vec3(0.13, 0.14, 0.145) * (0.9 + 0.2 * noise(p * 4.0));
-    float along = street.x < street.y ? p.y : p.x;
-    float line = (1.0 - smoothstep(0.08, 0.08 + edge, min(street.x, street.y))) * step(0.5, fract(along / 6.0));
-    tar = mix(tar, vec3(0.75), line * 0.8 * step(9.0, max(street.x, street.y)));
-    // Zebra crossings where streets meet
-    float across = max(street.x, street.y);
-    float zebra = step(8.2, across) * step(across, 11.4) * step(min(street.x, street.y), 6.2)
-      * smoothstep(0.24, 0.26, abs(fract((street.x < street.y ? p.x : p.y) / 1.3) - 0.5));
-    tar = mix(tar, vec3(0.7), zebra * (1.0 - smoothstep(0.3, 1.2, edge)));
+    // Asphalt: gravel, cracks, mended patches, and paler tracks where tyres run
+    vec3 tar = vec3(0.075, 0.076, 0.078) * (0.45 + 1.1 * near.g) * (0.7 + 0.6 * mid.r);
+    vec2 patchAt = vec2(along / 9.0, (street2.x < street2.y ? p.x : p.y) / 3.5);
+    float mended = step(0.86, hash(floor(patchAt)));
+    tar *= 1.0 - 0.4 * mended;
+    float track = exp(-pow((abs(abs(middle - 3.3) - 0.8)) * 3.2, 2.0));
+    tar *= 1.0 + 0.28 * track;
+    tar *= 1.0 - 0.75 * mid.a * (1.0 - mended) * sharp;
+    // Paint on the road, worn by the tyres
+    float worn = smoothstep(0.2, 0.55, near.g * 0.6 + mid.r * 0.7);
+    float line = (1.0 - smoothstep(0.07, 0.07 + edge, middle)) * step(0.5, fract(along / 6.0)) * step(9.0, across);
+    line = max(line, (1.0 - smoothstep(0.05, 0.05 + edge, abs(middle - 6.35))) * step(12.5, across));
+    line = max(line, step(11.9, across) * step(across, 12.3) * step(middle, 6.2) * 0.9);
+    float zebra = step(8.2, across) * step(across, 11.4) * step(middle, 6.2)
+      * smoothstep(0.24, 0.26, abs(fract((street2.x < street2.y ? p.x : p.y) / 1.3) - 0.5));
+    line = max(line, zebra * (1.0 - smoothstep(0.3, 1.2, edge)) + 0.45 * step(8.2, across) * step(across, 11.4) * step(middle, 6.2) * smoothstep(0.3, 1.2, edge));
+    tar = mix(tar, vec3(0.52, 0.51, 0.47) * (0.75 + 0.4 * near.g), line * worn);
+    // Manhole covers
+    vec2 hole = vec2(mod(along + 7.0, 31.0) - 15.5, middle - 2.0);
+    float lid = length(hole);
+    float cover = (1.0 - smoothstep(0.36, 0.36 + edge, lid));
+    tar = mix(tar, vec3(0.05) * (0.6 + 0.8 * step(0.5, fract(hole.x * 9.0)) * step(0.5, fract(hole.y * 9.0))) , cover);
+    tar *= 1.0 - 0.6 * exp(-(HALF - middle) * 3.5) * step(middle, HALF); // dirt in the gutter
     color = mix(color, tar, road);
 
-    // Shade at the foot of the tower and pools of light under the street lamps
+    // It rained this evening: water stands in the hollows, the rest is damp.
+    float pool = smoothstep(0.52, 0.6, wide.r * 0.62 + mid.r * 0.3 + 0.16 * exp(-abs(HALF - middle) * 1.2)) * (1.0 - lawn) * mix(0.55, 1.0, road);
+    pool *= 1.0 - cover;
+    float damp = mix(0.35, 0.8, road) * (1.0 - lawn);
+    color *= 1.0 - 0.45 * max(pool, damp * 0.4);
+
+    float keep = 1.0 - smoothstep(0.15, 1.0, edge);
+    vec3 rough = normalize(vec3((bump.rg - 0.5) * 0.5 * keep, 1.0).xzy);
+    vec3 ripple = normalize(vec3((texture2D(uRelief, p / 4.0 + uTime * 0.006).ba - 0.5) * 0.02 * keep, 1.0).xzy);
+    vec3 up = normalize(mix(rough, ripple, pool));
     float foot = max(abs(p.x), abs(p.y)) - 27.0;
-    color *= 1.0 - 0.45 * exp(-max(foot, 0.0) * 0.18);
-    float lamps = exp(-pow(length(vec2(min(street.x, street.y) - 8.0, (fract(along / 22.0) - 0.5) * 22.0)) * 0.16, 2.0));
-    vec3 light = mix(uSkyLow, uSkyTop, 0.35) * 0.6 + uSunColor * max(uSun.y, 0.0) * mix(1.1, 0.03, uNight)
-      + uLamp * uNight * (lamps * 0.9 + 0.7 * exp(-max(foot, 0.0) * 0.09));
+    float under = 1.0 - 0.6 * exp(-max(foot, 0.0) * 0.35); // little sky at the foot of the tower
+    vec3 lampTone = vec3(1.0, 0.75, 0.48);
+    float lamps = lampLight(vWorld, up);
+    vec3 light = mix(uSkyLow, uSkyTop, 0.4) * 0.55 * under + vec3(0.42, 0.56, 0.68) * 0.03
+      + lampTone * lamps * 0.8 + vec3(1.0, 0.72, 0.42) * 0.3 * exp(-max(foot, 0.0) * 0.13);
     color *= light;
 
     vec3 view = normalize(vWorld - cameraPosition);
-    float shine = pow(1.0 - clamp(-view.y, 0.0, 1.0), 6.0) * mix(0.3, 0.75, road) * (0.45 + 0.9 * smoothstep(0.35, 0.7, noise(p * 0.22)));
-    vec3 ripple = normalize(vec3((noise(p * 2.3) - 0.5) * 0.05, 1.0, (noise(p * 2.3 + 9.0) - 0.5) * 0.05));
-    color = mix(color, mirrored(reflect(view, ripple)) * 2.0, min(shine, 1.0));
+    vec3 bounce = reflect(view, up);
+    bounce.y = abs(bounce.y) + 1e-3;
+    float mirror = 0.03 + 0.85 * pow(1.0 - clamp(-dot(view, up), 0.0, 1.0), 5.0);
+    float blur = mix(0.5, 0.02, pool);
+    vec3 seen = mirroredTower(vWorld, bounce, blur);
+    // The lamps themselves, drawn out into long streaks as on every wet street
+    vec2 where = p + bounce.xz * (6.8 / bounce.y);
+    vec2 row = abs(abs(fract(where / PITCH) - 0.5) * PITCH - 7.1);
+    vec2 next = abs(fract((where.yx - 14.0) / 22.0 + 0.5) - 0.5) * 22.0;
+    float spread = mix(1.6, 0.35, pool) + 0.02 * length(where - p);
+    vec2 streak = exp(-(row * row + next * next) / (spread * spread)) * step(max(abs(where.x), abs(where.y)), 150.0);
+    seen += lampTone * (streak.x + streak.y) * mix(0.8, 5.0, pool);
+    color = mix(color, seen, mirror * mix(damp * 0.55, 1.0, pool));
     gl_FragColor = vec4(haze(color, vWorld), 1.0);
   }
-`;
+`.replaceAll("PITCH", PITCH.toFixed(1)).replaceAll("HALF", (ROAD / 2).toFixed(1));
 
 const treeVertex = /* glsl */ `
   uniform float uTime;
+  attribute vec3 aBump;
   attribute vec4 aTree; // x, height, z, seed
   varying vec3 vWorld, vBump;
+  varying vec2 vUv;
   varying float vTone;
   void main() {
-    bool trunk = position.y < -1.5;
-    vec3 p = trunk ? vec3(position.x * 0.5, position.y + 10.0, position.z * 0.5) : position;
-    vBump = trunk ? vec3(0.0) : normalize(position);
-    float lump = trunk ? 0.0 : 0.16 * sin(p.x * 5.0 + aTree.w * 40.0) * sin(p.y * 6.0) * sin(p.z * 5.0 + aTree.w * 9.0);
-    p *= trunk ? 1.0 : 1.0 + lump;
-    float size = aTree.y;
-    vec3 at = trunk ? vec3(p.x, (p.y - 1.0) * size, p.z) : vec3(p.x * size * 0.42, size * 0.68 + p.y * size * 0.4, p.z * size * 0.42);
-    at.xz += sin(uTime * vec2(0.9, 0.7) + aTree.w * 30.0 + at.y * 0.3) * 0.02 * at.y;
-    vTone = trunk ? -1.0 : aTree.w;
+    float a = aTree.w * 40.0;
+    mat2 turn = mat2(cos(a), sin(a), -sin(a), cos(a));
+    float size = aTree.y * 1.12;
+    vec3 at = position * size;
+    at.xz = turn * at.xz * (0.85 + 0.35 * fract(aTree.w * 17.0));
+    vBump = aBump;
+    vBump.xz = turn * vBump.xz;
+    // The whole tree leans with the wind, the twigs flutter
+    at.xz += sin(uTime * vec2(0.9, 0.7) + aTree.w * 30.0) * 0.008 * at.y;
+    if (uv.x > -0.5) at += sin(uTime * vec3(1.9, 2.3, 1.7) + position.yzx * 40.0) * 0.025;
+    vUv = uv;
+    vTone = aTree.w;
     vWorld = vec3(aTree.x, 0.0, aTree.z) + at;
     gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 1.0);
   }
 `;
 const treeFragment = /* glsl */ `
   ${air}
+  uniform sampler2D uLeaves;
   varying vec3 vWorld, vBump;
+  varying vec2 vUv;
   varying float vTone;
   void main() {
-    float leaves = noise(vWorld.xz * 3.1 + vWorld.y * 2.3) * 0.6 + noise(vWorld.xy * 7.0 + vWorld.z * 5.0) * 0.4;
-    vec3 n = normalize(vBump + (leaves - 0.5) * 0.9);
-    vec3 color = vTone < 0.0 ? vec3(0.14, 0.1, 0.07) : mix(vec3(0.1, 0.21, 0.1), vec3(0.27, 0.36, 0.14), vTone) * (0.55 + 0.9 * leaves);
-    float sun = max(dot(n, uSun) * 0.6 + 0.4, 0.0);
-    color *= mix(uSkyLow, uSkyTop, 0.4) * 0.5 + uSunColor * sun * mix(1.1, 0.03, uNight) + uLamp * uNight * 0.12;
+    vec3 n = normalize(vBump);
+    vec3 color;
+    float lit = lampLight(vWorld, n) + 0.35 * lampLight(vWorld, -n); // leaves let some light through
+    if (vUv.x < -0.5) {
+      float bark = texture2D(uGrain, vec2(vUv.x * 1.5, vWorld.y * 0.25)).g;
+      color = vec3(0.12, 0.09, 0.065) * (0.35 + bark);
+    } else {
+      vec4 twig = texture2D(uLeaves, vUv);
+      if (twig.a < 0.42) discard;
+      float inside = smoothstep(0.1, 0.95, dot(n, normalize(vec3(n.x, 0.6, n.z))) * 0.5 + 0.5);
+      color = mix(vec3(0.045, 0.1, 0.03), vec3(0.16, 0.17, 0.045), vTone * 0.7 + 0.3 * fract(vTone * 9.0)) * (0.25 + 1.5 * twig.r * twig.r) * inside;
+    }
+    color *= mix(uSkyLow, uSkyTop, 0.5 - 0.5 * n.y) * 0.9 + vec3(0.42, 0.56, 0.68) * max(dot(n, uSun), 0.0) * 0.1
+      + vec3(1.0, 0.68, 0.38) * lit * 1.15;
     gl_FragColor = vec4(haze(color, vWorld), 1.0);
   }
 `;
 
-const carVertex = /* glsl */ `
+// Where a car is. Parked cars have no speed.
+const carPlace = /* glsl */ `
   uniform float uTime;
   attribute vec4 aCar; // street, start, speed (its sign is the direction), seed
-  varying vec3 vWorld, vNormal3;
-  varying float vFront, vSeed;
-  void main() {
-    float reach = ${(PITCH * SPREAD).toFixed(1)};
+  vec3 onRoad(vec3 p) {
+    float reach = REACH;
     float way = sign(aCar.z);
-    float s = mod(aCar.y + uTime * aCar.z, reach * 2.0) - reach;
-    vec3 p = position * vec3(1.8, 1.3, 4.4);
-    p.xz *= 1.0 - step(0.9, p.y) * vec2(0.16, 0.42);
-    p.y += 0.3;
-    bool across = aCar.w > 0.5;
-    vec3 at = vec3(aCar.x + way * 3.2, 0.0, s) + vec3(p.x, p.y, p.z);
-    vFront = normal.z * way;
-    vNormal3 = normal;
-    if (across) { at = at.zyx; vNormal3 = normal.zyx; }
+    float parked = step(abs(aCar.z), 0.5);
+    float s = mod(aCar.y + uTime * aCar.z * (1.0 - parked), reach * 2.0) - reach;
+    p.xz *= way;
+    vec3 at = vec3(aCar.x - way * mix(3.2, 5.7, parked), 0.0, s) + p;
+    return aCar.w > 0.5 ? vec3(at.z, at.y, -at.x) : at;
+  }
+  vec3 turned(vec3 n) {
+    n.xz *= sign(aCar.z);
+    return aCar.w > 0.5 ? vec3(n.z, n.y, -n.x) : n;
+  }
+`.replace("REACH", (PITCH * SPREAD).toFixed(1));
+const carVertex = /* glsl */ `
+  ${carPlace}
+  attribute float aPart;
+  varying vec3 vWorld, vLocal, vNormal3, vOwn;
+  varying float vPart, vSeed, vParked;
+  void main() {
     vSeed = fract(aCar.w * 7.31 + aCar.y);
-    vWorld = at;
-    gl_Position = projectionMatrix * viewMatrix * vec4(at, 1.0);
+    vParked = step(abs(aCar.z), 0.5);
+    vLocal = position;
+    vOwn = normal;
+    vPart = aPart;
+    vNormal3 = turned(normal);
+    vec3 p = position;
+    p.y *= 1.0 + 0.2 * step(0.75, fract(vSeed * 13.0)) * step(0.3, position.y); // some are taller
+    vWorld = onRoad(p);
+    gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 1.0);
   }
 `;
 const carFragment = /* glsl */ `
   ${air}
-  uniform vec3 uBeacon;
-  varying vec3 vWorld, vNormal3;
-  varying float vFront, vSeed;
+  varying vec3 vWorld, vLocal, vNormal3, vOwn;
+  varying float vPart, vSeed, vParked;
+  float rect(vec2 p, vec2 low, vec2 high) {
+    vec2 inside = step(low, p) * step(p, high);
+    return inside.x * inside.y;
+  }
   void main() {
-    vec3 paint = vSeed < 0.35 ? vec3(0.75) : vSeed < 0.6 ? vec3(0.06, 0.08, 0.09) : vSeed < 0.8 ? vec3(0.03, 0.3, 0.33) : vec3(0.5, 0.1, 0.06);
-    paint = mix(paint, vec3(0.05, 0.07, 0.08), step(1.0, vWorld.y) * step(abs(vNormal3.y), 0.5));
-    vec3 color = paint * (mix(uSkyLow, uSkyTop, 0.4) * 0.6 + uSunColor * max(dot(vNormal3, uSun), 0.0) * mix(1.0, 0.02, uNight));
-    float lamps = step(vWorld.y, 0.95) * step(0.55, vWorld.y);
-    color += lamps * (step(0.5, vFront) * vec3(3.4, 3.1, 2.5) + step(vFront, -0.5) * uBeacon * 2.0) * mix(0.15, 1.0, uNight);
+    vec3 n = normalize(vNormal3);
+    vec3 view = normalize(vWorld - cameraPosition);
+    vec3 p = vec3(abs(vLocal.x), vLocal.yz);
+    vec3 light = mix(uSkyLow, uSkyTop, 0.4 - 0.4 * n.y) * 0.8 + vec3(0.42, 0.56, 0.68) * max(dot(n, uSun), 0.0) * 0.08
+      + vec3(1.0, 0.68, 0.38) * lampLight(vWorld, n);
+    vec3 color, shine = vec3(0.0);
+    float gloss = 0.05;
+    if (vPart > 0.5) {
+      float r = length(vec2(p.y - 0.33, abs(p.z) - 1.39));
+      float spoke = step(0.35, abs(sin(atan(p.y - 0.33, abs(p.z) - 1.39) * 2.5)));
+      color = r < 0.22 && abs(vOwn.x) > 0.5 ? vec3(0.4) * mix(0.15, 1.0, spoke) : vec3(0.018);
+      gloss = 0.01;
+    } else {
+      vec3 paint = vSeed < 0.28 ? vec3(0.55, 0.56, 0.57) : vSeed < 0.5 ? vec3(0.016, 0.018, 0.02) : vSeed < 0.68 ? vec3(0.16, 0.17, 0.18)
+        : vSeed < 0.8 ? vec3(0.03, 0.06, 0.13) : vSeed < 0.9 ? vec3(0.22, 0.025, 0.02) : vec3(0.32, 0.3, 0.25);
+      color = paint;
+      // Windows follow the slope of the roof
+      float belt = 0.96;
+      float side = step(0.62, abs(vOwn.x)) * step(belt, p.y) * step(-1.35, p.z) * step(p.z, 0.82) * step(p.y, 1.36);
+      side *= step(0.05, abs(p.z + 0.25));
+      float screen = step(abs(vOwn.x), 0.62) * step(p.x, 0.66) * step(1.0, p.y) * step(p.y, 1.38) * step(0.3, abs(p.z + 0.2));
+      float window = max(side, screen);
+      color = mix(color, vec3(0.008), window);
+      gloss = mix(0.05, 0.09, window);
+      float gap = step(0.62, abs(vOwn.x)) * step(0.3, p.y) * step(p.y, belt) * (step(abs(p.z + 0.25), 0.012) + step(abs(p.z - 0.85), 0.012) + step(abs(p.z + 1.2), 0.012));
+      color *= 1.0 - 0.75 * min(gap, 1.0);
+      color = mix(color, vec3(0.02), step(p.y, 0.3) + rect(p.xy, vec2(0.0, 0.36), vec2(0.42, 0.52)) * step(2.1, abs(p.z)));   // sills and grille
+      float arch = length(vec2(p.y - 0.33, abs(p.z) - 1.39));
+      color *= mix(0.15, 1.0, smoothstep(0.38, 0.41, arch));
+      color = mix(color, vec3(0.6), rect(p.xy, vec2(0.0, 0.56), vec2(0.25, 0.66)) * step(p.z, -2.1));   // number plate
+      float awake = mix(1.0, 0.03, vParked);
+      shine += rect(p.xy, vec2(0.46, 0.52), vec2(0.78, 0.66)) * step(1.95, p.z) * vec3(7.0, 6.4, 5.4) * awake;
+      shine += rect(p.xy, vec2(0.4, 0.68), vec2(0.86, 0.79)) * step(p.z, -1.95) * vec3(3.2, 0.12, 0.05) * mix(1.0, 0.08, vParked);
+    }
+    float mirror = gloss + (0.75 - vPart * 0.7) * pow(1.0 - clamp(-dot(view, n), 0.0, 1.0), 5.0);
+    color = color * light * (1.0 - mirror) + mirrored(reflect(view, n), 0.03) * mirror * 1.5 + shine;
+    color *= mix(0.35, 1.0, smoothstep(0.0, 0.5, p.y));
     gl_FragColor = vec4(haze(color, vWorld), 1.0);
+  }
+`;
+
+// Light in the air: rings around lamps, and what the cars throw on the road
+const haloVertex = /* glsl */ `
+  attribute vec4 aHalo; // place and size
+  varying vec2 vUv;
+  varying vec3 vWorld;
+  void main() {
+    vUv = position.xy;
+    vWorld = aHalo.xyz;
+    vec4 eye = viewMatrix * vec4(aHalo.xyz, 1.0);
+    float size = aHalo.w * (1.0 + 0.004 * -eye.z);
+    eye.xyz *= 1.0 - min(1.2 / max(-eye.z, 1.0), 0.5); // a little closer, clear of the lamp itself
+    eye.xy += position.xy * size;
+    gl_Position = projectionMatrix * eye;
+  }
+`;
+const haloFragment = /* glsl */ `
+  ${air}
+  varying vec2 vUv;
+  varying vec3 vWorld;
+  void main() {
+    float r = length(vUv);
+    float glow = pow(max(1.0 - r, 0.0), 3.0) * 0.11 + exp(-r * r * 60.0) * 0.4;
+    float far = length(vWorld - cameraPosition);
+    gl_FragColor = vec4(clean(vec3(1.0, 0.66, 0.34) * glow * exp(-far * far * 0.0000045) * smoothstep(2.0, 14.0, far)), 1.0);
+  }
+`;
+const beamVertex = /* glsl */ `
+  ${carPlace}
+  attribute float aPart; // 0: light on the road, 1: headlamps, 2: rear lamps
+  varying vec2 vUv;
+  varying vec3 vWorld;
+  varying float vPart;
+  void main() {
+    vUv = position.xy;
+    vPart = aPart;
+    if (abs(aCar.z) < 0.5) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+    if (aPart < 0.5) {
+      vWorld = onRoad(vec3(position.x * mix(1.2, 3.6, position.y), 0.04, 2.2 + position.y * 17.0));
+      gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 1.0);
+    } else {
+      float way = aPart < 1.5 ? 1.0 : -1.0;
+      float side = position.z;
+      vWorld = onRoad(vec3(side * 0.63, aPart < 1.5 ? 0.6 : 0.74, way * 2.35));
+      vec3 facing = turned(vec3(0.0, 0.0, way));
+      float seen = smoothstep(-0.05, 0.6, dot(facing, normalize(cameraPosition - vWorld)));
+      vec4 eye = viewMatrix * vec4(vWorld, 1.0);
+      eye.xy += position.xy * (aPart < 1.5 ? 1.5 : 0.8) * (1.0 + 0.004 * -eye.z) * seen;
+      gl_Position = projectionMatrix * eye;
+    }
+  }
+`;
+const beamFragment = /* glsl */ `
+  ${air}
+  varying vec2 vUv;
+  varying vec3 vWorld;
+  varying float vPart;
+  void main() {
+    float far = length(vWorld - cameraPosition);
+    float clear = exp(-far * far * 0.0000045);
+    vec3 color;
+    if (vPart < 0.5) {
+      float v = vUv.y;
+      float pool = smoothstep(0.0, 0.16, v) * pow(clamp(1.0 - v, 0.0, 1.0), 1.6) * (1.0 - smoothstep(0.3, 1.0, abs(vUv.x)));
+      float gravel = texture2D(uGrain, vWorld.xz / 1.7).g;
+      color = vec3(1.0, 0.92, 0.78) * pool * 0.16 * (0.4 + 1.1 * gravel);
+    } else {
+      float r = length(vUv);
+      float glow = pow(max(1.0 - r, 0.0), 3.0) * 0.35 + exp(-r * r * 70.0);
+      color = (vPart < 1.5 ? vec3(1.0, 0.92, 0.8) : vec3(1.0, 0.07, 0.03) * 0.7) * glow;
+    }
+    gl_FragColor = vec4(clean(color * clear), 1.0);
   }
 `;
 
@@ -465,8 +789,8 @@ const signFragment = /* glsl */ `
     vec4 ink = texture2D(uSign, vUv);
     if (ink.a < 0.02) discard;
     vec3 light = mix(vec3(2.5, 2.6, 2.55), vec3(0.25, 2.3, 2.4), ink.b);
-    light *= 0.17; // lit, but calmer than the headline beside it
-    gl_FragColor = vec4(haze(mix(vec3(0.004, 0.018, 0.022), light, ink.r), vWorld), ink.a);
+    light *= 0.1; // lit, but calmer than the headline beside it
+    gl_FragColor = vec4(haze(mix(vec3(0.002, 0.009, 0.011), light, ink.r), vWorld), ink.a);
   }
 `;
 
@@ -475,11 +799,22 @@ const filmVertex = /* glsl */ `
   varying vec2 vUv;
   void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }
 `;
-const filmFragment = /* glsl */ `
+// Light spreads softly in a lens: a small, blurred copy of the picture
+const glowFragment = /* glsl */ `
   uniform sampler2D uCity;
+  uniform vec2 uPixel;
+  varying vec2 vUv;
+  vec3 spread(float level) {
+    vec2 s = uPixel * exp2(level) * 0.75;
+    return (textureLod(uCity, vUv + s * vec2(1.0, 0.4), level).rgb + textureLod(uCity, vUv + s * vec2(-0.4, 1.0), level).rgb
+      + textureLod(uCity, vUv + s * vec2(-1.0, -0.4), level).rgb + textureLod(uCity, vUv + s * vec2(0.4, -1.0), level).rgb) * 0.25;
+  }
+  void main() { gl_FragColor = vec4(spread(2.0) * 0.4 + spread(4.0) * 0.34 + spread(6.0) * 0.26, 1.0); }
+`;
+const filmFragment = /* glsl */ `
+  uniform sampler2D uCity, uGlow;
   uniform vec3 uShallows;
   uniform vec2 uMist; // left, everywhere
-  const float uNight = 1.0;
   uniform float uReveal, uWide, uTime;
   uniform vec2 uPixel;
   varying vec2 vUv;
@@ -487,17 +822,16 @@ const filmFragment = /* glsl */ `
     vec3 color = textureLod(uCity, vUv, 0.0).rgb;
     // Bring back the crispness that smoothing takes away.
     vec3 around = textureLod(uCity, vUv + uPixel * 0.75, 0.0).rgb + textureLod(uCity, vUv - uPixel * 0.75, 0.0).rgb;
-    vec3 crisp = clamp(color + (color - around * 0.5) * 0.55, color * 0.6, color * 1.5);
-    vec3 glow = textureLod(uCity, vUv, 3.0).rgb * 0.55 + textureLod(uCity, vUv, 5.0).rgb * 0.45;
-    color = mix(crisp, max(crisp, glow), 0.06) + max(glow - 0.9, 0.0) * 0.25 + glow * uNight * 0.15;
-    color *= mix(1.12, 1.3, uNight);
+    color = clamp(color + (color - around * 0.5) * 0.35, color * 0.7, color * 1.35);
+    vec3 glow = texture2D(uGlow, vUv).rgb;
+    color = mix(color, glow, 0.075) + max(glow - 0.7, 0.0) * 0.12;
+    color *= 1.5;
     color = clamp(color * (2.51 * color + 0.03) / (color * (2.43 * color + 0.59) + 0.14), 0.0, 1.0);
     color = mix(12.92 * color, 1.055 * pow(color, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, color));
-    color = mix(color, color * color * (3.0 - 2.0 * color), 0.35);
-    color = mix(vec3(dot(color, vec3(0.3, 0.55, 0.15))), color, 0.9);
+    color = mix(vec3(dot(color, vec3(0.3, 0.55, 0.15))), color, 1.0);
     vec2 c = vUv - 0.5;
-    color *= 1.0 - dot(c, c) * mix(0.12, 0.5, uNight);
-    color += (fract(sin(dot(gl_FragCoord.xy + fract(uTime) * 61.0, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) * 0.005;
+    color *= 1.0 - dot(c, c) * 0.42;
+    color += (fract(sin(dot(gl_FragCoord.xy + fract(uTime) * 61.0, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) * 0.012;
 
     float left = uMist.x * (1.0 - smoothstep(0.34, 0.66, vUv.x));
     // On phones the text sits in the lower half instead.
@@ -562,6 +896,8 @@ export function createCity({ renderer, journey, onReady }: CityOptions): City {
   const shared = {
     uTime: { value: 0 },
     uSky: { value: null as THREE.Texture | null },
+    uGrain: { value: null as THREE.Texture | null },
+    uRelief: { value: null as THREE.Texture | null },
     uSun: { value: new THREE.Vector3(0.62, 0.42, 0.66).normalize() },
     uSkyTop: { value: new THREE.Color() },
     uSkyLow: { value: new THREE.Color() },
@@ -652,6 +988,7 @@ export function createCity({ renderer, journey, onReady }: CityOptions): City {
     }
   }
   // Street lamps
+  const halos: number[] = [];
   for (let i = -2; i < 2; i++) {
     for (let along = -140; along <= 140; along += 22) {
       [-1, 1].forEach((side) => {
@@ -660,15 +997,24 @@ export function createCity({ renderer, journey, onReady }: CityOptions): City {
         const onStreet = Math.abs(((along / PITCH) % 1 + 1) % 1 - 0.5) * PITCH < ROAD / 2 + 1;
         if (onStreet || Math.hypot(across - 46, along - 102) < 18) return; // not in front of the first shot
         build(across, 0, along, 0.14, 7, 0.14, 60);
-        build(inner, 6.9, along, 1.2, 0.12, 0.3, 1, 0, 2);
+        build(across, 6.95, along, 0.1, 0.06, 0.1, 60);
+        build(across - side * 0.45, 6.98, along, 0.95, 0.07, 0.07, 60);
+        build(inner, 6.9, along, 0.75, 0.09, 0.26, 1, 0, 2);
+        halos.push(inner, 6.85, along, 2.6, along, 6.85, inner, 2.6);
+        build(across, 0, along, 0.3, 0.7, 0.3, 60);
+        build(along, 0, across, 0.3, 0.7, 0.3, 60);
+        build(along, 6.98, across - side * 0.45, 0.07, 0.07, 0.95, 60);
         build(along, 0, across, 0.14, 7, 0.14, 60);
-        build(along, 6.9, inner, 0.3, 0.12, 1.2, 1, 0, 2);
+        build(along, 6.9, inner, 0.26, 0.09, 0.75, 1, 0, 2);
       });
     }
   }
   const block = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
+  const city = instanced(block, { aAt: [at, 3], aSize: [size, 3], aLook: [look, 4] });
+  const shape = add(city, buildingVertex, shapeFragment, { colorWrite: false });
   const outside = [
-    add(instanced(block, { aAt: [at, 3], aSize: [size, 3], aLook: [look, 4] }), buildingVertex, buildingFragment),
+    add(city, buildingVertex, buildingFragment, { depthWrite: false, depthFunc: THREE.LessEqualDepth }),
+    shape,
   ];
 
   const reach = PITCH * (SPREAD + 0.5) * 1.6;
@@ -681,24 +1027,51 @@ export function createCity({ renderer, journey, onReady }: CityOptions): City {
     const nearRoad = Math.min(off(x), off(z)) < ROAD / 2 + 3;
     const turn = ((Math.atan2(x, z) * 180) / Math.PI + 360) % 360;
     const inShot = Math.hypot(x, z) < 125 && turn > 8 && turn < 112; // keeps the low camera's view open
-    if (Math.max(Math.abs(x), Math.abs(z)) < 32 || nearRoad || inShot) continue;
+    const onTheWay = Math.hypot(x, z) < 88 && (turn > 322 || turn < 20); // the flight down to the entrance
+    if (Math.max(Math.abs(x), Math.abs(z)) < 32 || nearRoad || inShot || onTheWay) continue;
     trees.push(x, 6 + random() * 6, z, random());
   }
-  const crown = new THREE.IcosahedronGeometry(1, 4);
-  const trunk = new THREE.BoxGeometry(0.7, 1, 0.7).toNonIndexed().translate(0, -8.5, 0);
-  const treeShape = new THREE.BufferGeometry();
-  treeShape.setAttribute("position", new THREE.Float32BufferAttribute([
-    ...crown.getAttribute("position").array, ...trunk.getAttribute("position").array,
-  ], 3));
-  outside.push(add(instanced(treeShape, { aTree: [trees, 4] }), treeVertex, treeFragment));
+  const leaves = paintLeaves(random);
+  outside.push(add(instanced(treeShape(random), { aTree: [trees, 4] }), treeVertex, treeFragment,
+    { side: THREE.DoubleSide, uniforms: { uLeaves: { value: leaves } } }));
 
   const cars: number[] = [];
-  for (let i = 0; i < 260; i++) {
+  for (let i = 0; i < 210; i++) {
     const street = (Math.floor(random() * 8) - 4 + 0.5) * PITCH;
     cars.push(street, random() * 2 * PITCH * SPREAD, (random() < 0.5 ? -1 : 1) * (9 + random() * 5), random());
   }
-  outside.push(add(instanced(block, { aCar: [cars, 4] }), carVertex, carFragment));
+  // Parked along the kerbs, away from the crossings and the entrance
+  for (let i = 0; i < 130; i++) {
+    const street = (Math.floor(random() * 4) - 2 + 0.5) * PITCH;
+    const s = (Math.floor(random() * 4) - 2) * PITCH + (Math.floor(random() * 6) - 2.5) * 6.4;
+    if (Math.abs(street) < PITCH && Math.abs(s) < 40) continue;
+    cars.push(street, s + PITCH * SPREAD, random() < 0.5 ? -0.1 : 0.1, random());
+  }
+  outside.push(add(instanced(carShape(), { aCar: [cars, 4] }), carVertex, carFragment));
   outside.forEach((mesh) => { mesh.renderOrder = 1; }); // after the furnished rooms
+
+  // Light in the air
+  const airy = { transparent: true, blending: THREE.AdditiveBlending, depthWrite: false };
+  const square = new THREE.PlaneGeometry(2, 2);
+  const beams = new THREE.BufferGeometry();
+  const beamAt: number[] = [], beamPart: number[] = [], beamIndex: number[] = [];
+  const beam = (part: number, side: number, corners: number[][]) => {
+    const first = beamPart.length;
+    corners.forEach(([x, y]) => { beamAt.push(x, y, side); beamPart.push(part); });
+    beamIndex.push(first, first + 1, first + 2, first, first + 2, first + 3);
+  };
+  beam(0, 0, [[-1, 0], [1, 0], [1, 1], [-1, 1]]);
+  [1, 2].forEach((part) => [-1, 1].forEach((side) => beam(part, side, [[-1, -1], [1, -1], [1, 1], [-1, 1]])));
+  beams.setAttribute("position", new THREE.Float32BufferAttribute(beamAt, 3));
+  beams.setAttribute("aPart", new THREE.Float32BufferAttribute(beamPart, 1));
+  beams.setIndex(beamIndex);
+  const lights = [
+    add(instanced(square, { aHalo: [halos, 4] }), haloVertex, haloFragment, airy),
+    add(instanced(beams, { aCar: [cars, 4] }), beamVertex, beamFragment, { ...airy, side: THREE.DoubleSide }),
+  ];
+  lights.forEach((mesh) => { mesh.renderOrder = 3; });
+  shape.renderOrder = 0.5;
+  outside.push(...lights);
 
   const sky = add(new THREE.PlaneGeometry(2, 2), skyVertex, skyFragment, { depthWrite: false, depthFunc: THREE.LessEqualDepth });
   sky.renderOrder = 2; // last, so it only fills what the city leaves open
@@ -751,7 +1124,7 @@ export function createCity({ renderer, journey, onReady }: CityOptions): City {
   const quick = picture(2); // while the page moves: drawn whole, every frame
   const fine = [picture(2), picture(2)]; // when it rests: sharper, drawn in bands over a few frames
   const film = {
-    uCity: { value: quick.texture },
+    uCity: { value: quick.texture }, uGlow: { value: null as THREE.Texture | null },
     uShallows: { value: new THREE.Color() },
     uMist: { value: new THREE.Vector2() },
     uPixel: { value: new THREE.Vector2() },
@@ -768,7 +1141,7 @@ export function createCity({ renderer, journey, onReady }: CityOptions): City {
   const filmQuad = new THREE.Mesh(filmShape, filmMaterial);
   filmQuad.frustumCulled = false;
   filmScene.add(filmQuad);
-  made.push(quick, ...fine, signTexture, filmShape, filmMaterial, crown, trunk, block);
+  made.push(quick, ...fine, signTexture, filmShape, filmMaterial, leaves, block, square, beams);
 
   // Clouds drift slowly, so the sky is painted a few times a second instead of every frame.
   const skyTarget = new THREE.WebGLRenderTarget(1024, 384, { type: THREE.HalfFloatType, depthBuffer: false });
@@ -815,7 +1188,17 @@ export function createCity({ renderer, journey, onReady }: CityOptions): City {
   let moving = true;
   const lean = { x: 0, y: 0 };
 
+  const glow = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false });
+  const glowScene = new THREE.Scene();
+  const glowMaterial = new THREE.ShaderMaterial({ vertexShader: paintVertex, fragmentShader: glowFragment, uniforms: { uCity: film.uCity, uPixel: film.uPixel }, depthTest: false, depthWrite: false });
+  const glowQuad = new THREE.Mesh(filmShape, glowMaterial);
+  glowQuad.frustumCulled = false;
+  glowScene.add(glowQuad);
+  made.push(glow, glowMaterial);
+  film.uGlow.value = glow.texture;
+  let shown = false; // whether the glow belongs to the picture on show
   const show = (target: THREE.WebGLRenderTarget) => {
+    shown = false;
     film.uCity.value = target.texture;
     film.uPixel.value.set(1 / target.width, 1 / target.height);
   };
@@ -825,6 +1208,7 @@ export function createCity({ renderer, journey, onReady }: CityOptions): City {
       target.setSize(Math.max(Math.round(width * density), 1), Math.max(Math.round(height * density), 1));
     fit(quick, screen * quality);
     fine.forEach((target) => fit(target, Math.min(screen * 1.25, 2)));
+    glow.setSize(Math.max(Math.round(width / 5), 1), Math.max(Math.round(height / 5), 1));
     band = 0;
     show(quick);
     renderer.domElement.dataset.quality = `${quality.toFixed(2)}, ${bands} bands`; // for checking
@@ -919,9 +1303,19 @@ export function createCity({ renderer, journey, onReady }: CityOptions): City {
     setTimeout(check);
   });
   const prepare = async () => {
+    const grain = bakeGrain(renderer);
+    made.push(grain);
+    shared.uGrain.value = grain.texture;
+    await breathe();
+    if (gone) return;
+    const relief = bakeRelief(renderer);
+    made.push(relief);
+    shared.uRelief.value = relief.texture;
+    await breathe();
+    if (gone) return;
     const outdoors = [renderer.compileAsync(scene, camera), renderer.compileAsync(filmScene, filmCamera), renderer.compileAsync(skyScene, filmCamera)];
     if (journey) { // without it the camera never goes inside
-      const building = createOffices(renderer, scene, css("--font-display"), made);
+      const building = createOffices(renderer, scene, css("--font-display"), made, shared);
       while (!offices) {
         await breathe();
         if (gone) return;
@@ -972,6 +1366,10 @@ export function createCity({ renderer, journey, onReady }: CityOptions): City {
           await breathe();
           if (gone) return;
         }
+        // Everything in the room is lit by the room itself.
+        offices.capture(i);
+        await breathe();
+        if (gone) return;
       }
     }
     paintSky();
@@ -1065,6 +1463,12 @@ export function createCity({ renderer, journey, onReady }: CityOptions): City {
         band = 0;
         show(target);
         back = 1 - back;
+      }
+      if (!shown) {
+        shown = true;
+        renderer.setRenderTarget(glow);
+        renderer.render(glowScene, filmCamera);
+        renderer.setRenderTarget(null);
       }
       renderer.render(filmScene, filmCamera);
     },
