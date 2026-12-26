@@ -294,22 +294,6 @@ export const interfaceTexts: Texts = {
     "От {amount}",
     "{amount}dan boshlab",
   ],
-  "UPWARD GROWTH": [
-    "РОСТ КАРЬЕРЫ",
-    "YUKSALISH",
-  ],
-  "Career Match": [
-    "Подбор работы",
-    "Mos ish",
-  ],
-  "Mentorship": [
-    "Наставник",
-    "Ustozlik",
-  ],
-  "+4k": [
-    "+4 т.",
-    "+4 ming",
-  ],
   "You are logged out.": [
     "Вы вышли из аккаунта.",
     "Siz hisobingizdan chiqdingiz.",

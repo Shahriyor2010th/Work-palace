@@ -80,17 +80,11 @@
   --danger: #b91c1c;
   --danger-tint: #fee9e9;
   --info: #0284c7;
-  --avatar: #1e293b;
   --chart-1: #ddf7f8;
   --chart-2: #cbf3f4;
   --chart-3: #baeaf0;
   --chart-4: #1cc4d8;
   --chart-5: #046473;
-  --growth-1: #99e6e8;
-  --growth-2: #5ce1e6;
-  --art-from: #dff3f0;
-  --art-via: #fbf5e8;
-  --art-to: #e3f1ea;
 
   --font-display: "Anybody Variable", "Unbounded Variable", "Arial Black", sans-serif;
   --font-hand: "Caveat Brush", "Caveat Variable", "Segoe Script", cursive;
@@ -191,16 +185,10 @@
   --danger: #ff9d95;
   --danger-tint: #4a1d1c;
   --info: #6cc8f5;
-  --avatar: #3d6470;
   --chart-1: #12414a;
   --chart-2: #17555f;
   --chart-3: #1c6b77;
   --chart-5: #8eeef0;
-  --growth-1: #17555f;
-  --growth-2: #1c7f8a;
-  --art-from: #0e3d46;
-  --art-via: #0a2a31;
-  --art-to: #0f464f;
 }
 
 /* bg-surface, text-heading, border-line … for Tailwind */
@@ -235,17 +223,11 @@
   --color-danger: var(--danger);
   --color-danger-tint: var(--danger-tint);
   --color-info: var(--info);
-  --color-avatar: var(--avatar);
   --color-chart-1: var(--chart-1);
   --color-chart-2: var(--chart-2);
   --color-chart-3: var(--chart-3);
   --color-chart-4: var(--chart-4);
   --color-chart-5: var(--chart-5);
-  --color-growth-1: var(--growth-1);
-  --color-growth-2: var(--growth-2);
-  --color-art-from: var(--art-from);
-  --color-art-via: var(--art-via);
-  --color-art-to: var(--art-to);
 }
 
 body { background: var(--canvas); color: var(--body); }
