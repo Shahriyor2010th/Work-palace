@@ -27,7 +27,7 @@ export const JobSeekerDashboard = lazy(files.seeker)
 
 /** Fetches the other pages once this one has settled, so moving to them feels instant. */
 export const fetchPages = () => {
-  const settled = location.pathname === "/" ? landingReady : Promise.resolve()
+  const settled = location.pathname === "/" ? landingReady() : Promise.resolve()
   settled.then(() => {
     setTimeout(() => Object.values(files).forEach((file) => { file().catch(() => {}) }), 2500)
   })

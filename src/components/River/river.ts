@@ -27,6 +27,8 @@ export interface RiverOptions {
   /** The camera's trip through the page, or null to leave everything in its section. */
   journey: Journey | null;
   reducedMotion: boolean;
+  /** Called when the city could not be built. */
+  onFail: () => void;
 }
 
 export interface River {
@@ -270,7 +272,7 @@ const token = (name: string) => {
 };
 
 export function createRiver(options: RiverOptions): River {
-  const { host, counts, total, bins, scenes, journey, reducedMotion } = options;
+  const { host, counts, total, bins, scenes, journey, reducedMotion, onFail } = options;
 
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
   const shallows = token("--shallows");
@@ -353,15 +355,17 @@ export function createRiver(options: RiverOptions): River {
   let place = -1; // where the cards are in the list of scenes, e.g. 2.4
   const pointer = { x: 5, y: 5, power: 0 };
   const still = () => reducedMotion || paused;
+  let gone = false;
   let complete = false; // the city is ready too
   // Behind the loading page nothing is seen: leave the graphics card to the loading itself.
   const covered = () => !complete && document.documentElement.dataset.covered !== undefined;
 
   const prepared = renderer.compileAsync(scene, camera);
   const city = createCity({
-    renderer, journey,
+    renderer, journey, onFail,
     onReady: async () => {
       await prepared;
+      if (gone) return;
       complete = true;
       if (visible && still()) render();
       reportReady();
@@ -529,6 +533,7 @@ export function createRiver(options: RiverOptions): River {
       if (visible && still()) render();
     },
     dispose() {
+      gone = true;
       cancelAnimationFrame(frame);
       intro?.cancel();
       glowing?.cancel();

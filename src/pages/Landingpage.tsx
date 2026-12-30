@@ -20,6 +20,7 @@ import Phrase from "../components/Phrase"
 import SplitText from "../components/SplitText"
 import { useSavedJobs } from "../hooks/useSavedJobs"
 import { formatNumber } from "../i18n/translate"
+import { coverLanding } from "../loading/page"
 import { reportReady } from "../loading/ready"
 import { useSettings } from "../settings/SettingsContext"
 import { startLandingMotion } from "./landingMotion"
@@ -104,8 +105,18 @@ function Landingpage() {
   const journey = useRef<Journey | null>(null)
   const wanted = useRef({ active, paused })
 
+  // Nobody sees this page before every part of it is there.
+  useLayoutEffect(coverLanding, [])
+
   useEffect(() => {
     let live = true
+    const withoutRiver = () => { // plain CSS bars take over
+      if (!live) return
+      river.current?.dispose()
+      river.current = null
+      setNoRiver(true)
+      reportReady()
+    }
     Promise.all([import("../components/River/river"), import("../components/River/journey")])
       .then(([{ createRiver }, { createJourney }]) => {
         if (!live || !canvas.current || !main.current) return
@@ -123,15 +134,12 @@ function Landingpage() {
           })),
           journey: journey.current,
           reducedMotion: reducedMotion(),
+          onFail: withoutRiver,
         })
         river.current.setActive(wanted.current.active)
         river.current.setPaused(wanted.current.paused)
       })
-      .catch(() => { // No WebGL: plain CSS bars take over.
-        if (!live) return
-        setNoRiver(true)
-        reportReady()
-      })
+      .catch(withoutRiver) // no WebGL
     return () => {
       live = false
       river.current?.dispose()
@@ -369,7 +377,7 @@ function Landingpage() {
                         <figcaption>
                           <img
                             src={`https://images.unsplash.com/${comment.photo}?auto=format&fit=crop&w=144&h=144&q=80`}
-                            alt="" width="72" height="72" loading="lazy"
+                            alt="" width="72" height="72"
                           />
                           <span><strong>{comment.name}</strong>{t(comment.role)}</span>
                         </figcaption>

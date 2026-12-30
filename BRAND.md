@@ -22,7 +22,7 @@ Tokens live in `src/index.css`. Use the variables, not raw values.
 
 **Login and register pages:** a 3D suitcase of 60,000 tiny particles in one color (`--accent`) spins slowly; only light and shadow show its shape. The mouse sweeps the particles along in its direction, then they fly back. With reduced motion it stands still. Code in `src/components/ParticleSuitcase.tsx` and `suitcaseShape.ts`.
 
-**Loading page:** a plain teal 2x2 cube (`#0a98a3`) on soft white (`#efebe2`) turns its layers while the city is built, then falls apart; its color sweeps down and deepens into the night. It shows on a full load of the landing page only. Look and words in `index.html`, code in `src/loading/`.
+**Loading page:** a plain teal 2x2 cube (`#0a98a3`) on soft white (`#efebe2`) turns its layers while the city is built, then falls apart; its color sweeps down and deepens into the night. It shows every time the landing page opens, also from another page of the website, and stays until the city, the fonts and the pictures are all there. Look and words in `index.html`, code in `src/loading/`.
 
 ## Dark only, and languages
 

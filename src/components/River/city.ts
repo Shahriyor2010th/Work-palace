@@ -18,7 +18,8 @@ export interface CityOptions {
   renderer: THREE.WebGLRenderer;
   /** Where the camera goes. Without it the camera stays put, for people who prefer no motion. */
   journey: Journey | null;
-  onReady: () => void;
+  onReady: () => Promise<void>;
+  onFail: () => void;
 }
 
 const STILL: Shot = { angle: 28, radius: 104, y: 60, look: 92, fov: 48, shift: 0.4, lift: 0, left: 0.8, veil: 0.1, sway: 0 };
@@ -889,7 +890,7 @@ const follow = (stops: Stop[]): Shot => {
 };
 const smooth = THREE.MathUtils.smoothstep;
 
-export function createCity({ renderer, journey, onReady }: CityOptions): City {
+export function createCity({ renderer, journey, onReady, onFail }: CityOptions): City {
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(48, 1, 0.08, 1000);
   const random = dice(548);
@@ -1102,7 +1103,7 @@ export function createCity({ renderer, journey, onReady }: CityOptions): City {
     signTexture.needsUpdate = true;
   };
   paintSign();
-  document.fonts?.load(`800 270px ${css("--font-display")}`).then(paintSign, () => {});
+  const letters = document.fonts.load(`800 270px ${css("--font-display")}`).then(paintSign, () => {}); // the signs in the rooms wait for it too
   const signShape = new THREE.PlaneGeometry(1, 1);
   // x, y, z, direction, width, 1 to run up the wall: on the tower's faces, its crown and above the doors
   [
@@ -1322,6 +1323,8 @@ export function createCity({ renderer, journey, onReady }: CityOptions): City {
       }),
     ];
     const indoors: Promise<unknown>[] = [];
+    await letters;
+    if (gone) return;
     if (building) { // without it the camera never goes inside
       while (!offices) {
         await breathe();
@@ -1389,9 +1392,13 @@ export function createCity({ renderer, journey, onReady }: CityOptions): City {
     fine.forEach((target) => renderer.initRenderTarget(target));
     ready = true;
     if (!journey) film.uReveal.value = 1;
-    onReady();
+    await onReady();
   };
-  prepare();
+  prepare().catch((error) => {
+    if (gone) return;
+    console.error(error);
+    onFail();
+  });
 
   return {
     render(time, delta, pointer) {
