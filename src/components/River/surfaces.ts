@@ -68,7 +68,7 @@ const relief = /* glsl */ `
   }
 `;
 
-const bake = (renderer: THREE.WebGLRenderer, fragmentShader: string) => {
+const bake = async (renderer: THREE.WebGLRenderer, fragmentShader: string) => {
   const target = new THREE.WebGLRenderTarget(1024, 1024, {
     depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter,
     wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, anisotropy: 2,
@@ -77,8 +77,11 @@ const bake = (renderer: THREE.WebGLRenderer, fragmentShader: string) => {
   const shape = new THREE.PlaneGeometry(2, 2);
   const quad = new THREE.Mesh(shape, material);
   quad.frustumCulled = false;
+  const scene = new THREE.Scene().add(quad);
+  const camera = new THREE.Camera();
+  await renderer.compileAsync(scene, camera); // drawing before this is done would freeze the page
   renderer.setRenderTarget(target);
-  renderer.render(quad, new THREE.Camera());
+  renderer.render(scene, camera);
   renderer.setRenderTarget(null);
   shape.dispose();
   material.dispose();

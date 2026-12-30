@@ -1,6 +1,3 @@
-import { cityNames, interfaceTexts } from './interfaceTexts';
-import { vacancyTexts } from './vacancyTexts';
-
 export type Language = 'en' | 'ru' | 'uz';
 
 export const languages: { code: Language; name: string }[] = [
@@ -12,8 +9,32 @@ export const languages: { code: Language; name: string }[] = [
 /** English text → [Russian, Uzbek] */
 export type Texts = Record<string, [ru: string, uz: string]>;
 
-const texts = new Map(Object.entries({ ...vacancyTexts, ...interfaceTexts }));
-const cities = new Map(Object.entries(cityNames));
+// Only people who need the Russian and Uzbek texts download them.
+let texts = new Map<string, Texts[string]>();
+let cities = new Map<string, Texts[string]>();
+let loading: Promise<void> | null = null;
+
+/** Fetches the translations once. Needed before showing Russian or Uzbek, or searching in all languages. */
+export const loadTexts = () =>
+  (loading ??= Promise.all([import('./interfaceTexts'), import('./vacancyTexts')]).then(
+    ([{ cityNames, interfaceTexts }, { vacancyTexts }]) => {
+      texts = new Map(Object.entries({ ...vacancyTexts, ...interfaceTexts }));
+      cities = new Map(Object.entries(cityNames));
+    },
+    (error) => {
+      loading = null; // no connection: the next try may work
+      throw error;
+    }
+  ));
+
+/** The language chosen on an earlier visit. */
+export const savedLanguage = (): Language => {
+  try {
+    return languages.find(({ code }) => code === localStorage.getItem('language'))?.code ?? 'en';
+  } catch {
+    return 'en';
+  }
+};
 
 /* ---------- Numbers, dates and salaries ---------- */
 

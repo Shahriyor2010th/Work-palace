@@ -52,7 +52,7 @@ export default function ParticleSuitcase({ className = "" }: { className?: strin
   const place = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
 
-  useEffect(() => {
+  const start = () => {
     const spot = place.current!;
     const sheet = canvas.current!;
     const area = sheet.parentElement!;
@@ -202,6 +202,24 @@ export default function ParticleSuitcase({ className = "" }: { className?: strin
       area.removeEventListener("pointerleave", leave);
       buffers.forEach((buffer) => gl.deleteBuffer(buffer));
       gl.deleteProgram(program);
+    };
+  };
+
+  // The form comes first: the suitcase is made after the page is on the screen, and not at all
+  // on small screens, where it is hidden.
+  useEffect(() => {
+    let stop: (() => void) | undefined;
+    let timer = 0;
+    const seen = new ResizeObserver(() => {
+      if (!place.current?.offsetWidth) return;
+      seen.disconnect();
+      timer = window.setTimeout(() => { stop = start(); }, 50);
+    });
+    seen.observe(place.current!);
+    return () => {
+      seen.disconnect();
+      clearTimeout(timer);
+      stop?.();
     };
   }, []);
 

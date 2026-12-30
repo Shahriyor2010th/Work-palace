@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { pageSize, readingDistance, type Journey, type Shot, type Stop } from "./journey";
 import { bakeGrain, bakeRelief, carShape, paintLeaves, treeShape } from "./surfaces";
 import { createOffices, DESK, OFFICES, SCREEN, type Offices } from "./offices";
@@ -1303,19 +1304,25 @@ export function createCity({ renderer, journey, onReady }: CityOptions): City {
     setTimeout(check);
   });
   const prepare = async () => {
-    const grain = bakeGrain(renderer);
-    made.push(grain);
-    shared.uGrain.value = grain.texture;
-    await breathe();
-    if (gone) return;
-    const relief = bakeRelief(renderer);
-    made.push(relief);
-    shared.uRelief.value = relief.texture;
-    await breathe();
-    if (gone) return;
-    const outdoors = [renderer.compileAsync(scene, camera), renderer.compileAsync(filmScene, filmCamera), renderer.compileAsync(skyScene, filmCamera)];
-    if (journey) { // without it the camera never goes inside
-      const building = createOffices(renderer, scene, css("--font-display"), made, shared);
+    const studio = new RoomEnvironment(); // what shiny things reflect until the rooms are there
+    made.push(studio);
+    const building = journey && createOffices(
+      renderer, scene, css("--font-display"), made, { scene: studio, ready: renderer.compileAsync(studio, camera) }, shared,
+    );
+    building?.next(); // the lamps
+    // The graphics card prepares all of these side by side, while the rooms are being built.
+    const outdoors: Promise<unknown>[] = [
+      renderer.compileAsync(scene, camera),
+      ...[filmScene, skyScene, glowScene].map((item) => renderer.compileAsync(item, filmCamera)),
+      ...([[bakeGrain, shared.uGrain], [bakeRelief, shared.uRelief]] as const).map(async ([bake, uniform]) => {
+        const target = await bake(renderer);
+        if (gone) { target.dispose(); return; }
+        made.push(target);
+        uniform.value = target.texture;
+      }),
+    ];
+    const indoors: Promise<unknown>[] = [];
+    if (building) { // without it the camera never goes inside
       while (!offices) {
         await breathe();
         if (gone) return;
@@ -1323,6 +1330,11 @@ export function createCity({ renderer, journey, onReady }: CityOptions): City {
         while (!offices && performance.now() - start < 9) {
           const step = building.next();
           if (step.done) offices = step.value;
+          // Preparing the materials takes the graphics card longest, so it starts while the rooms
+          // are still being built and goes on while their pictures are sent.
+          const news = step.done ? step.value.group : step.value;
+          if (news instanceof THREE.Object3D) indoors.push(renderer.compileAsync(news, camera, scene));
+          else if (news) { await news; break; }
         }
       }
     }
@@ -1344,6 +1356,8 @@ export function createCity({ renderer, journey, onReady }: CityOptions): City {
         await breathe();
         if (gone) return;
       }
+      await Promise.all(indoors);
+      if (gone) return;
       // Draw every room once, very small, so entering one later causes no hiccup.
       const tiny = new THREE.WebGLRenderTarget(8, 8);
       made.push(tiny);
@@ -1357,8 +1371,6 @@ export function createCity({ renderer, journey, onReady }: CityOptions): City {
         for (let from = 0; from < things.length + few; from += few) {
           const all = from >= things.length;
           things.forEach((thing, n) => { thing.visible = shown[n] && (all || (n >= from && n < from + few)); });
-          await renderer.compileAsync(scene, camera);
-          if (gone) return;
           renderer.shadowMap.needsUpdate = all || from === 0;
           renderer.setRenderTarget(tiny);
           renderer.render(scene, camera);

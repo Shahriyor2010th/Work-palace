@@ -1,20 +1,18 @@
+import { Suspense, useEffect } from "react"
 import { Route, Routes } from "react-router-dom"
-import Landingpage from "./pages/Landingpage"
-import Findjobs from "./pages/Findjobs"
-import LoginPage from "./pages/LoginPage"
-import RegistrationPage from "./pages/RegistrationPage"
-import EmployerDashboard from "./pages/EmployerDashboard"
-import JobSeekerDashboard from "./pages/JobSeekerDashboard"
-import JobDescriptionPage from "./pages/JobDescriptionPage"
 import InfoPage from "./pages/InfoPage"
+import { Landingpage, Findjobs, LoginPage, RegistrationPage, EmployerDashboard, JobSeekerDashboard, JobDescriptionPage, fetchPages } from "./pages/pages"
 import RequireLogin from "./components/RequireLogin"
 import SettingsProvider from "./settings/SettingsProvider"
 import ConfirmProvider from "./settings/ConfirmProvider"
 
 const App = () => {
+  useEffect(fetchPages, [])
+
   return (
     <SettingsProvider>
     <ConfirmProvider>
+      <Suspense>
       <Routes>
         <Route path="/" element={<Landingpage/>}/>
         <Route path="/findjobs" element={<Findjobs/>}/>
@@ -39,6 +37,7 @@ const App = () => {
           "This address does not exist. The page may have moved, or the link has a mistake.",
         ]}/>}/>
       </Routes>
+      </Suspense>
     </ConfirmProvider>
     </SettingsProvider>
   )

@@ -2,6 +2,10 @@ import type { Texts } from './translate';
 
 /** Buttons, headings and messages: English → [Russian, Uzbek] */
 export const interfaceTexts: Texts = {
+  "The language could not be loaded. Please check your connection and try again.": [
+    "Не удалось загрузить язык. Проверьте подключение и попробуйте ещё раз.",
+    "Tilni yuklab boʻlmadi. Internet aloqasini tekshirib, qayta urinib koʻring.",
+  ],
   "Nobody has applied yet. New applicants will show up here.": [
     "Пока никто не откликнулся. Новые кандидаты появятся здесь.",
     "Hozircha hech kim ariza topshirmagan. Yangi nomzodlar shu yerda koʻrinadi.",

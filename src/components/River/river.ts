@@ -357,9 +357,15 @@ export function createRiver(options: RiverOptions): River {
   // Behind the loading page nothing is seen: leave the graphics card to the loading itself.
   const covered = () => !complete && document.documentElement.dataset.covered !== undefined;
 
+  const prepared = renderer.compileAsync(scene, camera);
   const city = createCity({
     renderer, journey,
-    onReady: () => { complete = true; if (visible && still()) render(); reportReady(); },
+    onReady: async () => {
+      await prepared;
+      complete = true;
+      if (visible && still()) render();
+      reportReady();
+    },
   });
 
   const halfHeight = Math.tan(THREE.MathUtils.degToRad(FOV / 2)) * CAMERA_Z;

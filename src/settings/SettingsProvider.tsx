@@ -1,16 +1,8 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { FiX } from 'react-icons/fi';
-import { ToastContainer } from 'react-toastify';
-import { languages, translate, type Language } from '../i18n/translate';
+import { toast, ToastContainer } from 'react-toastify';
+import { loadTexts, savedLanguage, translate, type Language } from '../i18n/translate';
 import { SettingsContext, type Settings } from './SettingsContext';
-
-const read = (key: string) => {
-  try {
-    return localStorage.getItem(key);
-  } catch {
-    return null;
-  }
-};
 
 const save = (key: string, value: string) => {
   try {
@@ -36,9 +28,8 @@ const fieldMessage = (field: HTMLInputElement) => {
 };
 
 export default function SettingsProvider({ children }: { children: ReactNode }) {
-  const [language, setLanguage] = useState<Language>(
-    () => languages.find(({ code }) => code === read('language'))?.code ?? 'en'
-  );
+  const [language, setLanguage] = useState<Language>(savedLanguage);
+  const chosen = useRef(language);
   const t = useCallback<Settings['t']>(
     (text, values) => translate(language, text, values),
     [language]
@@ -69,8 +60,14 @@ export default function SettingsProvider({ children }: { children: ReactNode }) 
     () => ({
       language,
       setLanguage: (next) => {
-        save('language', next);
-        setLanguage(next);
+        chosen.current = next;
+        const change = () => {
+          if (chosen.current !== next) return; // another language was chosen meanwhile
+          save('language', next);
+          setLanguage(next);
+        };
+        if (next === 'en') change();
+        else loadTexts().then(change, () => toast.error(t('The language could not be loaded. Please check your connection and try again.')));
       },
       t,
     }),

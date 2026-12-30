@@ -1,5 +1,4 @@
 import * as THREE from "three";
-import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 
 // The furnished rooms inside the tower. Each is built around its own origin: x runs to the
@@ -94,13 +93,35 @@ const roomShader = (
 
 /**
  * Builds the rooms in small steps: every `yield` is a moment for the browser to draw a frame,
- * so the page never freezes while they are made. Everything to clean up later goes into `trash`.
+ * so the page never freezes while they are made. Whatever comes with a `yield`
+ * is a promise to wait for, or things whose new materials can already be prepared. Everything to clean up later goes into `trash`.
  */
 export function* createOffices(
   renderer: THREE.WebGLRenderer, scene: THREE.Scene, fontFamily: string, trash: { dispose(): void }[],
+  studio: { scene: THREE.Scene; ready: Promise<unknown> },
   grain: { uGrain: { value: THREE.Texture | null }; uRelief: { value: THREE.Texture | null } },
-): Generator<void, Offices> {
+): Generator<THREE.Object3D | Promise<unknown> | void, Offices> {
   const keep = <T extends { dispose(): void }>(item: T) => { trash.push(item); return item; };
+
+  // One set of lamps follows the camera from room to room. It comes before anything else: lamps
+  // change how every material is prepared, the city's too, and preparing them twice takes seconds.
+  const lamps = new THREE.Group();
+  scene.add(lamps);
+  const key = new THREE.SpotLight("#ffffff", 0, 0, 1, 1, 2);
+  key.castShadow = true;
+  key.shadow.mapSize.set(2048, 2048);
+  key.shadow.bias = -0.0004;
+  key.shadow.normalBias = 0.02;
+  key.shadow.radius = 7;
+  const warm = new THREE.PointLight("#ffffff", 0, 0, 2);
+  const cool = new THREE.PointLight("#ffffff", 0, 0, 2);
+  lamps.add(key, key.target, warm, cool);
+  trash.push(key, warm, cool);
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
+  renderer.shadowMap.autoUpdate = false;
+  yield;
+
   const around = {
     uRoomEnv: { value: null as THREE.Texture | null },
     uRoomLow: { value: new THREE.Vector3() },
@@ -270,14 +291,12 @@ export function* createOffices(
   }));
   glass.onBeforeCompile = inRoom;
 
-  yield;
+  yield studio.ready;
   const environment = new THREE.PMREMGenerator(renderer);
-  const studio = new RoomEnvironment();
-  const reflections = keep(environment.fromScene(studio, 0.03));
+  const reflections = keep(environment.fromScene(studio.scene, 0.03));
   scene.environment = reflections.texture;
   around.uRoomEnv.value = reflections.texture;
   scene.environmentIntensity = 0.16;
-  studio.dispose();
   trash.push(environment);
 
   yield;
@@ -472,7 +491,7 @@ export function* createOffices(
   const studioRoom = room(OFFICES[0].angle, OFFICES[0].floor);
   shell(studioRoom, material("#d9d2c2", 0.9), material("#275b60", 0.9),
     relief(boards("#8f704e", "#3b2614", [3, 2.5]), 0.3, 1.2), "#fff0dc");
-  yield;
+  yield group;
   desk(studioRoom, oak, white);
   monitor(studioRoom, black);
   keyboard(studioRoom, TOP, 15.0, white, "#f4f1ea", "#bfae90");
@@ -514,7 +533,7 @@ export function* createOffices(
   add(studioRoom, sheet(4.4, 3), relief(speckle("#c9bca2", ["#a08d6c", "#efe6d2", "#b5a484"], 15000, 1.8, [4, 3]), 1, 3), 0, 0.008, 16.7, flat);
   chair(studioRoom, 1.75, 15.9, -2.2, teal);
 
-  yield;
+  yield group;
   // 2. The frontend engineer's den: code, cables and teal light
   const denRoom = room(OFFICES[1].angle, OFFICES[1].floor);
   const code = (lines: number) => picture(640, 400, (pen, w, h) => {
@@ -736,19 +755,6 @@ export function* createOffices(
   yield;
   const rooms = [studioRoom, denRoom, launchRoom, lobby];
 
-  // One set of lamps follows the camera from room to room.
-  const lamps = new THREE.Group();
-  scene.add(lamps);
-  const key = new THREE.SpotLight("#ffffff", 0, 0, 1, 1, 2);
-  key.castShadow = true;
-  key.shadow.mapSize.set(2048, 2048);
-  key.shadow.bias = -0.0004;
-  key.shadow.normalBias = 0.02;
-  key.shadow.radius = 7;
-  const warm = new THREE.PointLight("#ffffff", 0, 0, 2);
-  const cool = new THREE.PointLight("#ffffff", 0, 0, 2);
-  lamps.add(key, key.target, warm, cool);
-  trash.push(key, warm, cool);
   const office = { key: [1.3, 3.2, 17.4], aim: [0, 0.7, 14.4], warm: [-1.3, 1.35, 15.0], cool: [0.6, 2.3, 14.2] };
   const light = [
     { ...office, colors: ["#fff0d8", "#ffb776", "#9fe3e6"], power: [21, 0.9, 0.1] },
@@ -757,10 +763,6 @@ export function* createOffices(
     { key: [3.5, 8.4, 22], aim: [0, 0.8, 15], warm: [0, 4.6, 16.4], cool: [0, 7.4, 13.2], colors: ["#ffe9cc", "#ffc88c", "#ffb164"], power: [210, 46, 26] },
   ];
   let lit = -1;
-
-  renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFShadowMap;
-  renderer.shadowMap.autoUpdate = false;
 
   // World boxes of the rooms, a little larger than the rooms themselves
   const holes = [...OFFICES.map(({ angle, floor }) => ({ angle, floor, box: ROOM })), { angle: 360, floor: 0, box: HALL }]
