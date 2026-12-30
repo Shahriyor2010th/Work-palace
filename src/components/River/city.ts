@@ -1198,6 +1198,7 @@ export function createCity({ renderer, journey, onReady, onFail }: CityOptions):
   glowScene.add(glowQuad);
   made.push(glow, glowMaterial);
   film.uGlow.value = glow.texture;
+  let empty = true; // a new size empties the pictures: the next one has to be drawn whole, at once
   let shown = false; // whether the glow belongs to the picture on show
   const show = (target: THREE.WebGLRenderTarget) => {
     shown = false;
@@ -1212,6 +1213,7 @@ export function createCity({ renderer, journey, onReady, onFail }: CityOptions):
     fine.forEach((target) => fit(target, Math.min(screen * 1.25, 2)));
     glow.setSize(Math.max(Math.round(width / 5), 1), Math.max(Math.round(height / 5), 1));
     band = 0;
+    empty = true;
     show(quick);
     renderer.domElement.dataset.quality = `${quality.toFixed(2)}, ${bands} bands`; // for checking
   };
@@ -1449,8 +1451,9 @@ export function createCity({ renderer, journey, onReady, onFail }: CityOptions):
         glide = Math.min(Math.max(glide, page - far), page + far);
         shot = follow(journey.stops(page - glide, readingDistance(width, height, width >= 860 ? 48 : 58)));
       }
-      const whole = moving || film.uReveal.value < 1 || delta === 0;
+      const whole = empty || moving || film.uReveal.value < 1 || delta === 0;
       if (whole) band = 0;
+      empty = false;
       if (band === 0) aim(shot, time);
       // On phones the headline sits at the top, right in front of the tower.
       const headline = width >= 860 ? 0 : 0.5 * Math.max(1 - (glide ?? 0) / height, 0);

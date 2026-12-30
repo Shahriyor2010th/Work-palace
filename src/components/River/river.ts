@@ -29,6 +29,8 @@ export interface RiverOptions {
   reducedMotion: boolean;
   /** Called when the city could not be built. */
   onFail: () => void;
+  /** Called when the graphics card has dropped everything, for example when its memory is full. */
+  onLost: () => void;
 }
 
 export interface River {
@@ -272,9 +274,11 @@ const token = (name: string) => {
 };
 
 export function createRiver(options: RiverOptions): River {
-  const { host, counts, total, bins, scenes, journey, reducedMotion, onFail } = options;
+  const { host, counts, total, bins, scenes, journey, reducedMotion, onFail, onLost } = options;
 
+  let gone = false;
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+  renderer.domElement.addEventListener("webglcontextlost", () => { if (!gone) onLost(); });
   const shallows = token("--shallows");
   renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
   renderer.setClearColor(shallows, 1);
@@ -355,7 +359,6 @@ export function createRiver(options: RiverOptions): River {
   let place = -1; // where the cards are in the list of scenes, e.g. 2.4
   const pointer = { x: 5, y: 5, power: 0 };
   const still = () => reducedMotion || paused;
-  let gone = false;
   let complete = false; // the city is ready too
   // Behind the loading page nothing is seen: leave the graphics card to the loading itself.
   const covered = () => !complete && document.documentElement.dataset.covered !== undefined;
@@ -548,6 +551,7 @@ export function createRiver(options: RiverOptions): River {
       material.dispose();
       icons.dispose();
       renderer.dispose();
+      renderer.forceContextLoss(); // frees the graphics memory now, not some time later
       renderer.domElement.remove();
     },
   };

@@ -89,6 +89,7 @@ function Landingpage() {
   const [hovered, setHovered] = useState<number | null>(null)
   const [paused, setPaused] = useState(false)
   const [noRiver, setNoRiver] = useState(false)
+  const [builds, setBuilds] = useState(1)
   // The camera journey needs motion and 3D. Without them the sections simply stack.
   const [calm] = useState(reducedMotion)
   const travels = !calm && !noRiver
@@ -106,7 +107,7 @@ function Landingpage() {
   const wanted = useRef({ active, paused })
 
   // Nobody sees this page before every part of it is there.
-  useLayoutEffect(coverLanding, [])
+  useLayoutEffect(coverLanding, [builds])
 
   useEffect(() => {
     let live = true
@@ -135,6 +136,10 @@ function Landingpage() {
           journey: journey.current,
           reducedMotion: reducedMotion(),
           onFail: withoutRiver,
+          onLost: () => { // build it again behind the loading page, but not forever
+            if (builds < 3) setBuilds(builds + 1)
+            else withoutRiver()
+          },
         })
         river.current.setActive(wanted.current.active)
         river.current.setPaused(wanted.current.paused)
@@ -145,7 +150,7 @@ function Landingpage() {
       river.current?.dispose()
       river.current = null
     }
-  }, [])
+  }, [builds])
 
   // The headline widens into place as the river arrives, then gets underlined.
   useEffect(() => {

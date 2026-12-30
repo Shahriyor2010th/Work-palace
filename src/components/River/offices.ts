@@ -87,6 +87,8 @@ const roomShader = (
         vec3 low = 1.0 - 0.45 * exp(-max(vRoomAt - uRoomLow, 0.0) * 3.0) * (1.0 - abs(roomSide));
         vec3 high = 1.0 - 0.3 * exp(-max(uRoomHigh - vRoomAt, 0.0) * 3.0) * (1.0 - abs(roomSide));
         outgoingLight *= low.x * low.y * low.z * high.x * high.y * high.z;
+        // As in the city: one broken pixel would spread through the glow.
+        if (!(outgoingLight.r + outgoingLight.g + outgoingLight.b < 1e4)) outgoingLight = vec3(0.0);
       }
       #include <opaque_fragment>`);
 };
